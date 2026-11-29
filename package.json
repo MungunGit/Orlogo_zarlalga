@@ -1,0 +1,10 @@
+{
+  "name": "orlogo-zarlaga",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Орлого, зарлагын бүртгэл (Netlify Functions + Blobs)",
+  "dependencies": {
+    "@netlify/blobs": "^10.0.0"
+  }
+}

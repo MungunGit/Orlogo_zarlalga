@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="mn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Орлого, зарлага</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Нэвтрэх -->
+  <section id="login-view" class="login hidden">
+    <form id="login-form" class="card login-card">
+      <h1>Орлого, зарлага</h1>
+      <p class="muted">Үргэлжлүүлэхийн тулд нууц үгээ оруулна уу.</p>
+      <label>Нууц үг
+        <input type="password" id="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="btn primary">Нэвтрэх</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- Үндсэн апп -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <h1>Орлого, зарлага</h1>
+      <button id="logout" class="btn ghost">Гарах</button>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="tx" role="tab">Гүйлгээ</button>
+      <button class="tab" data-tab="loans" role="tab">Зээл</button>
+    </nav>
+
+    <main class="container" id="tab-tx">
+      <div class="month-bar">
+        <button id="prev-month" class="btn ghost" aria-label="Өмнөх сар">‹</button>
+        <input type="month" id="month" aria-label="Сар сонгох">
+        <button id="next-month" class="btn ghost" aria-label="Дараагийн сар">›</button>
+      </div>
+
+      <div class="totals">
+        <div class="card stat income"><span>Нийт орлого</span><strong id="t-income">0₮</strong></div>
+        <div class="card stat expense"><span>Нийт зарлага</span><strong id="t-expense">0₮</strong></div>
+        <div class="card stat balance"><span>Үлдэгдэл</span><strong id="t-balance">0₮</strong></div>
+      </div>
+
+      <form id="entry-form" class="card form">
+        <h2 id="form-title">Шинэ бичлэг</h2>
+        <div class="type-toggle" role="radiogroup">
+          <label><input type="radio" name="type" value="income"> <span>Орлого</span></label>
+          <label><input type="radio" name="type" value="expense" checked> <span>Зарлага</span></label>
+        </div>
+        <div class="grid">
+          <label>Огноо <input type="date" id="f-date" required></label>
+          <label>Дүн (₮) <input type="text" id="f-amount" inputmode="numeric" placeholder="0" required></label>
+          <label>Ангилал
+            <select id="f-category"></select>
+          </label>
+          <label id="custom-wrap" class="hidden">Өөр ангилал
+            <input type="text" id="f-custom" maxlength="60" placeholder="Ангиллын нэр">
+          </label>
+          <label class="full">Тайлбар <input type="text" id="f-desc" maxlength="500" placeholder="Заавал биш"></label>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn primary" id="save-btn">Нэмэх</button>
+          <button type="button" class="btn ghost hidden" id="cancel-edit">Болих</button>
+        </div>
+        <p id="form-error" class="error" role="alert"></p>
+      </form>
+
+      <section class="card">
+        <h2>Ангиллаар</h2>
+        <div id="breakdown"></div>
+      </section>
+
+      <section class="card">
+        <h2>Бичлэгүүд <span id="count" class="muted"></span></h2>
+        <ul id="entries" class="entries"></ul>
+      </section>
+    </main>
+
+    <main class="container hidden" id="tab-loans">
+      <div class="totals two">
+        <div class="card stat expense"><span>Нийт үлдэгдэл өр</span><strong id="l-remaining">0₮</strong></div>
+        <div class="card stat"><span id="l-due-label">Энэ сард төлөх</span><strong id="l-due">0₮</strong></div>
+      </div>
+      <p id="l-overdue" class="alert hidden"></p>
+      <button id="add-loan" class="btn primary block">+ Зээл нэмэх</button>
+      <div id="loans"></div>
+      <p class="muted small">Үлдэгдэл = сарын төлбөр × хугацаа − нийт төлсөн (гэрээний хуваарийн дагуу).
+        Хугацаанаас өмнө хаах дүнг ББСБ-аасаа лавлаарай. Бүх төлбөрийг үндсэн/хүү гэж хувааж оруулбал
+        үндсэн зээлийн үлдэгдэл мөн харагдана.</p>
+    </main>
+  </div>
+
+  <!-- Зээл нэмэх/засах -->
+  <dialog id="loan-dialog">
+    <form id="loan-form" class="sheet">
+      <h2 id="loan-title">Зээл нэмэх</h2>
+      <label>ББСБ-ийн нэр <input type="text" id="ln-lender" maxlength="80" required></label>
+      <div class="grid">
+        <label>Зээлийн дүн (₮) <input type="text" id="ln-principal" inputmode="numeric" data-money required></label>
+        <label>Сарын хүү (%) <input type="number" id="ln-rate" step="0.01" min="0" max="100" inputmode="decimal" required></label>
+        <label>Эхэлсэн огноо <input type="date" id="ln-start" required></label>
+        <label>Хугацаа (сар) <input type="number" id="ln-term" min="1" max="600" inputmode="numeric" required></label>
+        <label>Сарын төлбөр (₮) <input type="text" id="ln-payment" inputmode="numeric" data-money required></label>
+        <label>Төлөх өдөр (1–31) <input type="number" id="ln-day" min="1" max="31" inputmode="numeric" required></label>
+      </div>
+      <p id="ln-suggest" class="suggest hidden"></p>
+      <label>Тэмдэглэл <input type="text" id="ln-note" maxlength="500" placeholder="Заавал биш"></label>
+      <div class="actions">
+        <button type="submit" class="btn primary">Хадгалах</button>
+        <button type="button" class="btn ghost" data-close>Болих</button>
+      </div>
+      <p id="loan-error" class="error" role="alert"></p>
+    </form>
+  </dialog>
+
+  <!-- Төлбөр бүртгэх -->
+  <dialog id="pay-dialog">
+    <form id="pay-form" class="sheet">
+      <h2>Төлбөр бүртгэх</h2>
+      <p id="pay-lender" class="muted"></p>
+      <div class="grid">
+        <label>Огноо <input type="date" id="pm-date" required></label>
+        <label>Төлсөн дүн (₮) <input type="text" id="pm-amount" inputmode="numeric" data-money required></label>
+      </div>
+      <label class="check"><input type="checkbox" id="pm-split"> Үндсэн / хүү гэж хуваах</label>
+      <div class="grid hidden" id="pm-split-wrap">
+        <label>Үндсэн төлбөр (₮) <input type="text" id="pm-principal" inputmode="numeric" data-money></label>
+        <label>Хүү (₮) <input type="text" id="pm-interest" inputmode="numeric" data-money></label>
+      </div>
+      <label>Тэмдэглэл <input type="text" id="pm-note" maxlength="200" placeholder="Заавал биш"></label>
+      <label class="check"><input type="checkbox" id="pm-expense" checked> Зарлагад нэмэх («Зээлийн төлбөр»)</label>
+      <div class="actions">
+        <button type="submit" class="btn primary">Бүртгэх</button>
+        <button type="button" class="btn ghost" data-close>Болих</button>
+      </div>
+      <p id="pay-error" class="error" role="alert"></p>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

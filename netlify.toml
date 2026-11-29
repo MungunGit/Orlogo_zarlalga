@@ -1,0 +1,20 @@
+# Git-ээс (GitHub import) build хийхэд шаардлагатай бүх тохиргоо энд байна.
+# Netlify package.json-оос хамаарлуудыг (@netlify/blobs) автоматаар суулгана.
+[build]
+  publish = "public"
+  command = "echo 'Build алхам шаардлагагүй (plain HTML/JS)'"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
