@@ -1,6 +1,6 @@
 # Орлого, зарлага
 
-Орлого, зарлагын энгийн бүртгэлийн вэб апп. Netlify Functions + Netlify Blobs.
+Орлого, зарлагын энгийн бүртгэлийн вэб апп. Cloudflare Worker + Workers KV (үндсэн), эсвэл Netlify Functions + Blobs.
 
 ## Боломжууд
 - Бичлэг нэмэх / засах / устгах: огноо, төрөл (Орлого/Зарлага), ангилал (бэлэн жагсаалт + өөрийн), дүн (₮), тайлбар
@@ -17,10 +17,13 @@
 
 ## Бүтэц
 ```
-netlify.toml               build/publish/functions/Node тохиргоо
-public/                    index.html, app.js, style.css (build шаардлагагүй)
-netlify/functions/api.mjs  /api/* — login, logout, me, entries CRUD, loans
-netlify/lib/loans.mjs      зээлийн тооцоо (үлдэгдэл, хуваарь, хэтэрсэн дүн, annuity)
+public/                    index.html, app.js, style.css, _headers (build шаардлагагүй)
+src/api-core.mjs           /api/* цөм логик (login, entries, loans, undo) — Web Crypto, storage adapter
+src/loans.mjs              зээлийн тооцоо (үлдэгдэл, хуваарь, хэтэрсэн дүн, annuity)
+worker/index.mjs           Cloudflare Worker (KV adapter + static assets)
+wrangler.toml              Cloudflare тохиргоо (KV id-г deploy үед тавина)
+netlify/functions/api.mjs  Netlify Function wrapper (Blobs adapter)
+netlify.toml               Netlify build/publish/functions тохиргоо
 ```
 
 ## API
@@ -54,9 +57,10 @@ netlify/lib/loans.mjs      зээлийн тооцоо (үлдэгдэл, хув
 ## Локал дээр ажиллуулах
 ```
 npm install
-npm i -g netlify-cli
-APP_PASSWORD=test SESSION_SECRET=$(openssl rand -hex 32) netlify dev --offline
-# http://localhost:8888
+# Cloudflare Worker (wrangler):
+npm run dev -- --var APP_PASSWORD:test --var SESSION_SECRET:$(openssl rand -hex 32)   # http://localhost:8787
+# эсвэл Netlify:
+APP_PASSWORD=test SESSION_SECRET=$(openssl rand -hex 32) npx netlify dev --offline   # http://localhost:8888
 ```
 
 Байршуулах заавар: [DEPLOY.md](DEPLOY.md)

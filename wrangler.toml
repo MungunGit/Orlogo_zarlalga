@@ -1,0 +1,17 @@
+# Cloudflare Worker + static assets (Netlify-ийн оронд). Нууц утгыг энд БИЧИХГҮЙ:
+#   npx wrangler secret put APP_PASSWORD
+#   npx wrangler secret put SESSION_SECRET
+name = "orlogo-zarlaga"
+main = "worker/index.mjs"
+compatibility_date = "2026-11-27"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# `npx wrangler kv namespace create OZ_KV` командын гаргасан id-г энд тавина
+[[kv_namespaces]]
+binding = "OZ_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

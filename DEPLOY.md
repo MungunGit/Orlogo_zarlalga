@@ -1,36 +1,53 @@
-# Netlify дээр байршуулах (GitHub import)
+# Байршуулах
 
-Энэ апп нь **шинэ** Netlify сайт болж байршина. Одоо байгаа "digital menu" сайтад
-ямар ч өөрчлөлт хийх шаардлагагүй, түүнийг сонгож болохгүй.
+Апп нь хоёр платформ дээр ажиллана. Цөм логик нэг (`src/api-core.mjs`, `src/loans.mjs`):
 
-## 1. Кодыг GitHub руу оруулах
-1. GitHub дээр **private** repo үүсгэнэ (жишээ нь `orlogo-zarlaga`).
-2. Энэ хавтасны бүх файлыг (эсвэл `orlogo-zarlaga.zip`-ийг задлаад) repo руу push хийнэ.
-   `node_modules/`, `.netlify/` хавтаснуудыг оруулахгүй (`.gitignore`-д бий).
+| | Cloudflare (үндсэн) | Netlify (нөөц) |
+|---|---|---|
+| API | `worker/index.mjs` (Worker) | `netlify/functions/api.mjs` |
+| Хадгалалт | Workers KV (`OZ_KV`) | Netlify Blobs (`orlogo-zarlaga`) |
+| Static | `public/` (assets binding) | `public/` |
+| Тохиргоо | `wrangler.toml` | `netlify.toml` |
 
-## 2. Netlify-д import хийх
-1. https://app.netlify.com → **Add new site → Import an existing project → GitHub**.
-2. `orlogo-zarlaga` repo-г сонгоно (digital menu-гийн repo/site биш).
-3. Build тохиргоог өөрчлөх шаардлагагүй — бүгд `netlify.toml`-д байгаа:
-   - Publish directory: `public`
-   - Functions directory: `netlify/functions`
-   - Build command: шаардлагагүй (echo)
-   - Node version: 22
-4. **Deploy** дарахаас өмнө (эсвэл дараа нь) доорх env var-уудыг нэмнэ.
+Түлхүүрийн бүтэц хоёуланд ижил: `month/YYYY-MM`, `loans/all`, `trash/<token>`.
 
-## 3. Environment variables (Site configuration → Environment variables)
-| Нэр | Утга |
-|---|---|
-| `APP_PASSWORD` | Апп руу нэвтрэх нууц үг (урт, хүчтэй байлгах) |
-| `SESSION_SECRET` | Санамсаргүй урт мөр, хамгийн багадаа 32 тэмдэгт. Жишээ үүсгэх: `openssl rand -hex 32` |
+## A. Cloudflare Workers (үнэгүй план)
 
-Env var нэмсний дараа **Deploys → Trigger deploy → Deploy site** хийж шинэчилнэ.
-`SESSION_SECRET`-ийг сольвол бүх хэрэглэгч дахин нэвтэрнэ.
+Нэг удаа нэвтрэх: `npx wrangler login` (browser-оор Cloudflare бүртгэлдээ зөвшөөрөл өгнө).
 
-## 4. Шалгах
-- Сайтын URL-ийг нээхэд нэвтрэх хуудас гарна.
-- Буруу нууц үгэнд "Нууц үг буруу байна" гарна.
-- Зөв нууц үгээр орж, бичлэг нэмэх/засах/устгах.
+```bash
+cd orlogo-zarlaga
+npm install
+npx wrangler whoami                       # зөв бүртгэлээр нэвтэрсэн эсэх
 
-Дата Netlify Blobs-ийн `orlogo-zarlaga` нэртэй store-д хадгалагдана (Netlify UI → Blobs хэсэгт харагдана).
-Netlify Blobs нь Netlify дээр нэмэлт тохиргоогүйгээр ажиллана.
+# 1) KV namespace үүсгээд id-г wrangler.toml-д тавих
+npx wrangler kv namespace create OZ_KV    # гаралтаас id = "xxxxxxxx..." -г хуулна
+sed -i 's/REPLACE_WITH_KV_NAMESPACE_ID/<ЭНД_KV_ID>/' wrangler.toml
+
+# 2) Нууц утгуудыг repo-гоос ГАДУУР түр файлд бичээд deploy-той хамт илгээх
+umask 077
+node -e 'const c=require("crypto");console.log(JSON.stringify({APP_PASSWORD:process.argv[1],SESSION_SECRET:c.randomBytes(32).toString("hex")}))' '<НУУЦ_ҮГ>' > /tmp/oz-secrets.json
+
+# 3) Deploy (шинэ Worker: orlogo-zarlaga.<таны-subdomain>.workers.dev)
+npx wrangler deploy --secrets-file /tmp/oz-secrets.json
+rm -f /tmp/oz-secrets.json
+```
+
+Дараа нь нууц үг солих: `npx wrangler secret put APP_PASSWORD` (prompt дээр шинэ утга).
+`SESSION_SECRET`-ийг сольвол бүх төхөөрөмж дахин нэвтэрнэ.
+
+Анхаар:
+- Бүртгэлд workers.dev subdomain байхгүй бол эхний deploy үед wrangler үүсгэхийг асууна.
+- KV нь eventually consistent (өөр байршлаас харахад ~60 сек хүртэл хоцорч болно). Нэг хэрэглэгчийн
+  хувьд ихэнхдээ мэдэгдэхгүй. Үнэгүй план: өдөрт 100,000 уншилт, 1,000 бичилт.
+
+Локал тест: `npm run dev -- --var APP_PASSWORD:test --var SESSION_SECRET:$(openssl rand -hex 32)` → http://localhost:8787
+
+## B. Netlify (GitHub import) — нөөц хувилбар
+
+1. https://app.netlify.com → **Add new site → Import an existing project → GitHub** → энэ repo.
+   (Одоо байгаа digital menu сайтыг сонгохгүй.) Build тохиргоо `netlify.toml`-д бий.
+2. **Site configuration → Environment variables**: `APP_PASSWORD`, `SESSION_SECRET` (≥32 тэмдэгт, `openssl rand -hex 32`).
+3. **Deploys → Trigger deploy**.
+
+Локал тест: `APP_PASSWORD=test SESSION_SECRET=$(openssl rand -hex 32) npm run dev:netlify` → http://localhost:8888

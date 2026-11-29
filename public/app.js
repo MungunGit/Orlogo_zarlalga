@@ -54,10 +54,11 @@ function toast(msg, action) {
   btn.classList.toggle("hidden", !action);
   btn.onclick = action ? async () => { hideToast(); await action(); } : null;
   t.classList.remove("hidden");
+  $("fab").classList.add("toast-hide"); // toast FAB-ийн байрлалд гарна, давхцахгүй
   clearTimeout(toast._t);
   toast._t = setTimeout(hideToast, action ? 5000 : 2200);
 }
-function hideToast() { $("toast").classList.add("hidden"); }
+function hideToast() { $("toast").classList.add("hidden"); $("fab").classList.remove("toast-hide"); }
 function undoToast(token, reload) {
   toast("Устгагдлаа", async () => {
     try { await api("/undo", { method: "POST", body: { token } }); toast("Сэргээлээ"); reload(); }
@@ -303,6 +304,12 @@ async function loadLoans() {
   } catch (e) { toast(e.message); }
 }
 
+function sortLoans(loans) {
+  const rank = (l) => (l.calc.fullyPaid ? 2 : l.calc.overdue ? 0 : 1);
+  return [...loans].sort((a, b) =>
+    rank(a) - rank(b) || String(a.calc.nextDueDate || "9999").localeCompare(String(b.calc.nextDueDate || "9999")) || a.lender.localeCompare(b.lender));
+}
+
 function renderLoans(sum) {
   loanState.summary = sum;
   $("l-remaining").textContent = fmt(sum.totalRemaining);
@@ -315,8 +322,8 @@ function renderLoans(sum) {
 
   const box = $("loans");
   if (!loanState.loans.length) { box.innerHTML = `<div class="card"><p class="empty">Зээл нэмэхийн тулд «+» товчийг дарна уу.</p></div>`; return; }
-  const sorted = [...loanState.loans].sort((a, b) =>
-    (a.calc.fullyPaid - b.calc.fullyPaid) || (b.calc.overdue - a.calc.overdue) || String(a.calc.nextDueDate).localeCompare(String(b.calc.nextDueDate)));
+  // Эрэмбэ: 1) хугацаа хэтэрсэн нь эхэнд, 2) дараагийн төлөлтийн огноо ойр нь түрүүнд, 3) бүрэн төлөгдсөн нь хамгийн сүүлд
+  const sorted = sortLoans(loanState.loans);
   box.innerHTML = sorted.map((l) => {
     const c = l.calc;
     const pct = c.scheduledTotal ? Math.min(100, Math.round((c.paidTotal / c.scheduledTotal) * 100)) : 0;
