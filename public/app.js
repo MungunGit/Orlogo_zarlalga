@@ -1,19 +1,37 @@
 "use strict";
-const CATEGORIES = ["Цалин", "Борлуулалт", "Хоол", "Түрээс", "Тээвэр", "Цахилгаан/Ус", "Маркетинг", "Зээлийн төлбөр", "Бусад"];
-const CUSTOM = "__custom__";
+// ================= Тогтмолууд =================
+const CATS = {
+  expense: ["Хоол", "Түрээс", "Тээвэр", "Цахилгаан/Ус", "Маркетинг", "Зээлийн төлбөр", "Цалин", "Бусад"],
+  income: ["Цалин", "Борлуулалт", "Түрээс", "Бусад"],
+};
 const TYPE_LABEL = { income: "Орлого", expense: "Зарлага" };
 const $ = (id) => document.getElementById(id);
+const state = { month: "", entries: [], editing: null, type: "expense", category: "" };
+const loanState = { loans: [], editing: null, payLoan: null, viewPay: null, open: new Set(), hist: new Set(), autoPay: true, autoDay: true };
 
-const state = { month: "", entries: [], editingId: null };
-
-const fmt = (n) => (n < 0 ? "-" : "") + Math.abs(n).toLocaleString("en-US") + "₮";
-const parseAmount = (s) => {
-  const digits = String(s).replace(/[^\d]/g, "");
-  return digits ? Number(digits) : NaN;
-};
+// ================= Туслах функцууд =================
 const pad = (n) => String(n).padStart(2, "0");
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => isoDate(new Date());
+const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return isoDate(d); };
+const fmt = (n) => (n < 0 ? "−" : "") + Math.abs(n).toLocaleString("en-US") + "₮";
+const fmtNum = (n) => (Number.isFinite(n) ? n.toLocaleString("en-US") : "");
+const parseAmount = (s) => { const d = String(s).replace(/[^\d]/g, ""); return d ? Number(d) : NaN; };
+const parseDecimal = (s) => { const v = String(s).replace(",", ".").replace(/[^\d.]/g, ""); return v === "" ? NaN : Number(v); };
+const fmtDate = (iso) => (iso ? iso.replace(/-/g, ".") : "—");                       // 2026.11.29
+const monthLabel = (m) => { const [y, mm] = m.split("-"); return `${y} оны ${Number(mm)}-р сар`; };
+const dayLabel = (iso) => iso === today() ? "Өнөөдөр" : iso === yesterday() ? "Өчигдөр" : `${Number(iso.slice(5, 7))}-р сарын ${Number(iso.slice(8, 10))}`;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtRate = (r) => String(r).replace(".", ",");
+const annuity = (P, ratePct, n) => {
+  const r = ratePct / 100;
+  if (!(P > 0) || !(n > 0) || !(r >= 0)) return 0;
+  return r === 0 ? Math.ceil(P / n) : Math.round((P * r) / (1 - Math.pow(1 + r, -n)));
+};
+const ICON = {
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>',
+};
 
 async function api(path, opts = {}) {
   const res = await fetch("/api" + path, {
@@ -29,105 +47,107 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function toast(msg) {
-  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 2200);
+// Toast (+ undo)
+function toast(msg, action) {
+  const t = $("toast"), btn = $("toast-action");
+  $("toast-text").textContent = msg;
+  btn.classList.toggle("hidden", !action);
+  btn.onclick = action ? async () => { hideToast(); await action(); } : null;
+  t.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(hideToast, action ? 5000 : 2200);
+}
+function hideToast() { $("toast").classList.add("hidden"); }
+function undoToast(token, reload) {
+  toast("Устгагдлаа", async () => {
+    try { await api("/undo", { method: "POST", body: { token } }); toast("Сэргээлээ"); reload(); }
+    catch (e) { toast(e.message); }
+  });
 }
 
-function showLogin() { $("app-view").classList.add("hidden"); $("login-view").classList.remove("hidden"); $("password").focus(); }
+// Sheets
+function openSheet(id) { const d = $(id); if (!d.open) d.showModal(); }
+function closeSheet(id) { const d = $(id); if (d.open) d.close(); }
+document.querySelectorAll("dialog").forEach((d) => {
+  d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); }); // backdrop дээр дарвал хаана
+  d.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => d.close()));
+});
+
+// Мөнгөн дүнгийн талбар: шууд мянгатын тусгаарлагч
+function moneyInput(el) {
+  el.addEventListener("input", () => { const n = parseAmount(el.value); el.value = isNaN(n) ? "" : fmtNum(n); });
+}
+document.querySelectorAll("input[data-money], #f-amount").forEach(moneyInput);
+
+// Огнооны талбар: харагдах текст 2026.11.29, native picker далд
+function bindDate(inputId, textId, onChange) {
+  const input = $(inputId);
+  const sync = () => { $(textId).textContent = fmtDate(input.value); };
+  input.addEventListener("input", () => { sync(); onChange && onChange(); });
+  input.addEventListener("change", () => { sync(); onChange && onChange(); });
+  return (v) => { input.value = v; sync(); };
+}
+const setEntryDate = bindDate("f-date", "f-date-text");
+const setPayDate = bindDate("pm-date", "pm-date-text");
+const setLoanStart = bindDate("ln-start", "ln-start-text", () => { if (loanState.autoDay) $("ln-day").value = Number($("ln-start").value.slice(8, 10)) || ""; });
+
+// ================= Нэвтрэх =================
+function showLogin() {
+  $("app-view").classList.add("hidden");
+  $("login-view").classList.remove("hidden");
+  setTimeout(() => $("password").focus(), 50);
+}
 function showApp() { $("login-view").classList.add("hidden"); $("app-view").classList.remove("hidden"); }
-
-function fillCategories(selected) {
-  const sel = $("f-category");
-  const known = CATEGORIES.includes(selected) || !selected;
-  sel.innerHTML = CATEGORIES.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("") +
-    `<option value="${CUSTOM}">+ Өөр ангилал…</option>`;
-  sel.value = known ? (selected || CATEGORIES[0]) : CUSTOM;
-  $("f-custom").value = known ? "" : selected;
-  $("custom-wrap").classList.toggle("hidden", sel.value !== CUSTOM);
+function loginError(msg) {
+  $("login-error").textContent = msg;
+  $("password").classList.toggle("invalid", !!msg);
+  $("password").setAttribute("aria-invalid", msg ? "true" : "false");
 }
-
-function resetForm() {
-  state.editingId = null;
-  $("entry-form").reset();
-  document.querySelector('input[name=type][value=expense]').checked = true;
-  const t = today();
-  $("f-date").value = t.slice(0, 7) === state.month ? t : state.month + "-01";
-  fillCategories("");
-  $("form-title").textContent = "Шинэ бичлэг";
-  $("save-btn").textContent = "Нэмэх";
-  $("cancel-edit").classList.add("hidden");
-  $("form-error").textContent = "";
-}
-
-function startEdit(id) {
-  const e = state.entries.find((x) => x.id === id);
-  if (!e) return;
-  state.editingId = id;
-  document.querySelector(`input[name=type][value=${e.type}]`).checked = true;
-  $("f-date").value = e.date;
-  $("f-amount").value = e.amount.toLocaleString("en-US");
-  fillCategories(e.category);
-  $("f-desc").value = e.description || "";
-  $("form-title").textContent = "Бичлэг засах";
-  $("save-btn").textContent = "Хадгалах";
-  $("cancel-edit").classList.remove("hidden");
-  $("entry-form").scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-function render(summary) {
-  $("t-income").textContent = fmt(summary.income);
-  $("t-expense").textContent = fmt(summary.expense);
-  $("t-balance").textContent = fmt(summary.balance);
-  $("t-balance").style.color = summary.balance < 0 ? "var(--expense)" : "var(--text)";
-  $("count").textContent = summary.count ? `(${summary.count})` : "";
-
-  const list = $("entries");
-  if (!state.entries.length) list.innerHTML = `<p class="empty">Энэ сард бичлэг алга.</p>`;
-  else list.innerHTML = [...state.entries].reverse().map((e) => `
-    <li class="entry ${e.type}">
-      <div class="main">
-        <div class="cat">${esc(e.category)}</div>
-        <div class="meta">${esc(e.date)} · ${TYPE_LABEL[e.type]}${e.description ? " · " + esc(e.description) : ""}</div>
-      </div>
-      <div class="amt">${e.type === "income" ? "+" : "−"}${fmt(e.amount)}</div>
-      <div class="btns">
-        <button class="btn small" data-edit="${esc(e.id)}">Засах</button>
-        <button class="btn small danger" data-del="${esc(e.id)}">Устгах</button>
-      </div>
-    </li>`).join("");
-
-  const groups = ["income", "expense"].map((type) => {
-    const rows = summary.byCategory.filter((r) => r.type === type);
-    if (!rows.length) return "";
-    const total = type === "income" ? summary.income : summary.expense;
-    return `<div class="bd-group ${type}"><h3>${TYPE_LABEL[type]}</h3>` + rows.map((r) => {
-      const pct = total ? Math.round((r.total / total) * 100) : 0;
-      return `<div class="bd-row"><span>${esc(r.category)} <span class="muted">${pct}%</span></span><strong>${fmt(r.total)}</strong><div class="bar"><i data-w="${pct}"></i></div></div>`;
-    }).join("") + `</div>`;
-  }).join("");
-  $("breakdown").innerHTML = groups || `<p class="empty">Мэдээлэл алга.</p>`;
-}
-
-// CSP inline style хориглодог тул bar өргөнийг JS (CSSOM)-ээр тавина
-function applyBars() {
-  document.querySelectorAll(".bar i[data-w]").forEach((el) => { el.style.width = el.dataset.w + "%"; });
-}
-
-async function load() {
+$("password").addEventListener("input", () => loginError(""));
+$("pw-toggle").addEventListener("click", () => {
+  const show = $("password").type === "password";
+  $("password").type = show ? "text" : "password";
+  $("pw-toggle").setAttribute("aria-pressed", String(show));
+  $("pw-toggle").setAttribute("aria-label", show ? "Нууц үг нуух" : "Нууц үг харуулах");
+  document.querySelector(".i-eye").classList.toggle("hidden", show);
+  document.querySelector(".i-eye-off").classList.toggle("hidden", !show);
+  $("password").focus();
+});
+$("login-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!$("password").value) return loginError("Нууц үгээ оруулна уу");
   try {
-    const data = await api(`/entries?month=${state.month}`);
-    state.entries = data.entries;
-    render(data.summary);
-    applyBars();
-  } catch (e) { toast(e.message); }
-}
+    await api("/login", { method: "POST", body: { password: $("password").value, remember: $("remember").checked } });
+    $("password").value = ""; loginError("");
+    showApp(); switchTab(localStorage.getItem("oz_tab") || "tx");
+  } catch (e) { loginError(e.message); $("password").select(); }
+});
+$("logout").addEventListener("click", async () => {
+  try { await api("/logout", { method: "POST" }); } catch {}
+  state.entries = []; loanState.loans = []; showLogin();
+});
 
+// ================= Табууд =================
+let currentTab = "tx";
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll(".tab").forEach((t) => { const on = t.dataset.tab === tab; t.classList.toggle("active", on); t.setAttribute("aria-selected", String(on)); });
+  $("tab-tx").classList.toggle("hidden", tab !== "tx");
+  $("tab-loans").classList.toggle("hidden", tab !== "loans");
+  $("page-title").textContent = tab === "tx" ? "Гүйлгээ" : "Зээл";
+  $("fab").setAttribute("aria-label", tab === "tx" ? "Шинэ гүйлгээ нэмэх" : "Шинэ зээл нэмэх");
+  localStorage.setItem("oz_tab", tab);
+  window.scrollTo(0, 0);
+  if (tab === "loans") loadLoans(); else load();
+}
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
+$("fab").addEventListener("click", () => (currentTab === "tx" ? openEntrySheet(null) : openLoanSheet(null)));
+
+// ================= Гүйлгээ =================
 function setMonth(m) {
   state.month = m;
-  $("month").value = m;
+  $("month-label").textContent = monthLabel(m);
   localStorage.setItem("oz_month", m);
-  resetForm();
   load();
 }
 function shiftMonth(delta) {
@@ -135,100 +155,132 @@ function shiftMonth(delta) {
   const d = new Date(y, m - 1 + delta, 1);
   setMonth(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`);
 }
+$("prev-month").addEventListener("click", () => shiftMonth(-1));
+$("next-month").addEventListener("click", () => shiftMonth(1));
+$("month-label").addEventListener("click", () => setMonth(today().slice(0, 7)));
 
-// --- Үйлдлүүд ---
-$("login-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  $("login-error").textContent = "";
+async function load() {
+  if (!state.month) state.month = today().slice(0, 7);
+  $("month-label").textContent = monthLabel(state.month);
   try {
-    await api("/login", { method: "POST", body: { password: $("password").value } });
-    $("password").value = "";
-    showApp(); setMonth(state.month || today().slice(0, 7));
-  } catch (e) { $("login-error").textContent = e.message; }
+    const data = await api(`/entries?month=${state.month}`);
+    state.entries = data.entries;
+    render(data.summary);
+  } catch (e) { toast(e.message); }
+}
+
+function render(sum) {
+  $("t-balance").textContent = fmt(sum.balance);
+  $("t-balance").classList.toggle("c-expense", sum.balance < 0);
+  $("t-income").textContent = fmt(sum.income);
+  $("t-expense").textContent = fmt(sum.expense);
+
+  const groups = ["expense", "income"].map((type) => {
+    const rows = sum.byCategory.filter((r) => r.type === type);
+    if (!rows.length) return "";
+    const total = type === "income" ? sum.income : sum.expense;
+    return `<div class="bd-group ${type}"><h3>${TYPE_LABEL[type]}</h3>` + rows.map((r) => {
+      const pct = total ? Math.round((r.total / total) * 100) : 0;
+      return `<div class="bd-row"><span>${esc(r.category)} <span class="pct">${pct}%</span></span><b class="money">${fmt(r.total)}</b><div class="bar"><i data-w="${pct}"></i></div></div>`;
+    }).join("") + `</div>`;
+  }).join("");
+  $("breakdown").innerHTML = groups || `<p class="empty">Энэ сард гүйлгээ алга.</p>`;
+
+  // Өдрөөр бүлэглэх (шинэ нь дээрээ)
+  const byDay = new Map();
+  [...state.entries].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+    .forEach((e) => { if (!byDay.has(e.date)) byDay.set(e.date, []); byDay.get(e.date).push(e); });
+  $("entries").innerHTML = byDay.size ? [...byDay].map(([day, list]) => {
+    const net = list.reduce((s, e) => s + (e.type === "income" ? e.amount : -e.amount), 0);
+    return `<div class="day-head"><span>${dayLabel(day)}</span><span class="money">${net > 0 ? "+" : ""}${fmt(net)}</span></div>
+      <div class="card day">${list.map((e) => `
+        <button class="row ${e.type}" data-id="${esc(e.id)}">
+          <div class="main"><div class="title">${esc(e.category)}</div>${e.description ? `<div class="sub">${esc(e.description)}</div>` : ""}</div>
+          <div class="amt">${e.type === "income" ? "+" : "−"}${fmt(e.amount)}</div>
+        </button>`).join("")}</div>`;
+  }).join("") : `<div class="card"><p class="empty">Гүйлгээ нэмэхийн тулд «+» товчийг дарна уу.</p></div>`;
+  document.querySelectorAll(".bar i[data-w]").forEach((el) => { el.style.width = el.dataset.w + "%"; });
+}
+$("entries").addEventListener("click", (ev) => {
+  const row = ev.target.closest(".row[data-id]");
+  if (row) openEntrySheet(state.entries.find((e) => e.id === row.dataset.id));
 });
 
-$("logout").addEventListener("click", async () => {
-  try { await api("/logout", { method: "POST" }); } catch {}
-  state.entries = []; showLogin();
+// --- Гүйлгээний sheet ---
+const customCats = (type) => { try { return JSON.parse(localStorage.getItem("oz_cats_" + type)) || []; } catch { return []; } };
+function rememberCat(type, cat) {
+  localStorage.setItem("oz_lastcat_" + type, cat);
+  if (!CATS[type].includes(cat)) {
+    const list = [cat, ...customCats(type).filter((c) => c !== cat)].slice(0, 8);
+    localStorage.setItem("oz_cats_" + type, JSON.stringify(list));
+  }
+}
+function renderChips() {
+  const type = state.type;
+  const list = [...CATS[type], ...customCats(type).filter((c) => !CATS[type].includes(c))];
+  if (state.category && state.category !== "__new__" && !list.includes(state.category)) list.push(state.category);
+  $("f-chips").innerHTML = list.map((c) => `<button type="button" class="chip" role="radio" aria-checked="${c === state.category}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")
+    + `<button type="button" class="chip add" role="radio" aria-checked="${state.category === "__new__"}" data-cat="__new__">+ Өөр</button>`;
+  $("f-custom").classList.toggle("hidden", state.category !== "__new__");
+}
+$("f-chips").addEventListener("click", (ev) => {
+  const c = ev.target.closest(".chip");
+  if (!c) return;
+  state.category = c.dataset.cat;
+  renderChips();
+  if (state.category === "__new__") $("f-custom").focus();
 });
+document.querySelectorAll("#entry-form input[name=type]").forEach((r) => r.addEventListener("change", () => {
+  state.type = r.value;
+  if (!CATS[state.type].includes(state.category) && !customCats(state.type).includes(state.category))
+    state.category = localStorage.getItem("oz_lastcat_" + state.type) || CATS[state.type][0];
+  renderChips();
+}));
 
-$("f-category").addEventListener("change", () => {
-  const custom = $("f-category").value === CUSTOM;
-  $("custom-wrap").classList.toggle("hidden", !custom);
-  if (custom) $("f-custom").focus();
-});
-
-$("f-amount").addEventListener("input", (ev) => {
-  const n = parseAmount(ev.target.value);
-  ev.target.value = isNaN(n) ? "" : n.toLocaleString("en-US");
-});
+function openEntrySheet(entry) {
+  state.editing = entry || null;
+  $("entry-error").textContent = "";
+  $("entry-title").textContent = entry ? "Гүйлгээ засах" : "Шинэ гүйлгээ";
+  $("entry-delete").classList.toggle("hidden", !entry);
+  state.type = entry ? entry.type : (localStorage.getItem("oz_lasttype") || "expense");
+  document.querySelector(`#entry-form input[name=type][value=${state.type}]`).checked = true;
+  state.category = entry ? entry.category : (localStorage.getItem("oz_lastcat_" + state.type) || CATS[state.type][0]);
+  $("f-custom").value = "";
+  renderChips();
+  $("f-amount").value = entry ? fmtNum(entry.amount) : "";
+  const t = today();
+  setEntryDate(entry ? entry.date : (t.slice(0, 7) === state.month ? t : (state.month < t.slice(0, 7) ? lastDayOf(state.month) : state.month + "-01")));
+  $("f-desc").value = entry ? entry.description || "" : "";
+  openSheet("entry-sheet");
+  if (!entry) $("f-amount").focus();
+}
+const lastDayOf = (m) => { const [y, mm] = m.split("-").map(Number); return `${m}-${pad(new Date(y, mm, 0).getDate())}`; };
 
 $("entry-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  $("form-error").textContent = "";
-  const catSel = $("f-category").value;
-  const body = {
-    type: document.querySelector("input[name=type]:checked").value,
-    date: $("f-date").value,
-    amount: parseAmount($("f-amount").value),
-    category: catSel === CUSTOM ? $("f-custom").value.trim() : catSel,
-    description: $("f-desc").value.trim(),
-  };
-  if (!body.amount || body.amount <= 0) return ($("form-error").textContent = "Дүнгээ зөв оруулна уу");
-  if (!body.category) return ($("form-error").textContent = "Ангиллын нэр оруулна уу");
+  const category = state.category === "__new__" ? $("f-custom").value.trim() : state.category;
+  const body = { type: state.type, date: $("f-date").value, amount: parseAmount($("f-amount").value), category, description: $("f-desc").value.trim() };
+  if (!(body.amount > 0)) { $("entry-error").textContent = "Дүнгээ оруулна уу"; return $("f-amount").focus(); }
+  if (!body.category) { $("entry-error").textContent = "Ангиллаа сонгоно уу"; return; }
   try {
-    if (state.editingId) {
-      await api(`/entries/${encodeURIComponent(state.editingId)}`, { method: "PUT", body });
-      toast("Хадгаллаа");
-    } else {
-      await api("/entries", { method: "POST", body });
-      toast("Нэмлээ");
-    }
+    if (state.editing) await api(`/entries/${encodeURIComponent(state.editing.id)}`, { method: "PUT", body });
+    else await api("/entries", { method: "POST", body });
+    rememberCat(body.type, body.category);
+    localStorage.setItem("oz_lasttype", body.type);
+    closeSheet("entry-sheet");
+    toast(state.editing ? "Хадгаллаа" : "Нэмлээ");
     const m = body.date.slice(0, 7);
-    if (m !== state.month) setMonth(m); else { resetForm(); load(); }
-  } catch (e) { $("form-error").textContent = e.message; }
+    if (m !== state.month) setMonth(m); else load();
+  } catch (e) { $("entry-error").textContent = e.message; }
 });
-
-$("cancel-edit").addEventListener("click", resetForm);
-
-$("entries").addEventListener("click", async (ev) => {
-  const edit = ev.target.closest("[data-edit]");
-  const del = ev.target.closest("[data-del]");
-  if (edit) startEdit(edit.dataset.edit);
-  if (del && confirm("Энэ бичлэгийг устгах уу?")) {
-    try { await api(`/entries/${encodeURIComponent(del.dataset.del)}`, { method: "DELETE" }); toast("Устгалаа"); if (state.editingId === del.dataset.del) resetForm(); load(); }
-    catch (e) { toast(e.message); }
-  }
+$("entry-delete").addEventListener("click", async () => {
+  try {
+    const r = await api(`/entries/${encodeURIComponent(state.editing.id)}`, { method: "DELETE" });
+    closeSheet("entry-sheet"); load(); undoToast(r.undoToken, load);
+  } catch (e) { $("entry-error").textContent = e.message; }
 });
-
-$("month").addEventListener("change", (ev) => { if (ev.target.value) setMonth(ev.target.value); });
-$("prev-month").addEventListener("click", () => shiftMonth(-1));
-$("next-month").addEventListener("click", () => shiftMonth(1));
 
 // ================= Зээл =================
-const loanState = { loans: [], editingId: null, payLoanId: null, open: new Set() };
-const fmtRate = (r) => String(r).replace(".", ",");
-const MN_MONTHS = ["1-р сар","2-р сар","3-р сар","4-р сар","5-р сар","6-р сар","7-р сар","8-р сар","9-р сар","10-р сар","11-р сар","12-р сар"];
-const annuity = (P, ratePct, n) => {
-  const r = ratePct / 100;
-  if (!(P > 0) || !(n > 0)) return 0;
-  return r === 0 ? Math.ceil(P / n) : Math.round((P * r) / (1 - Math.pow(1 + r, -n)));
-};
-
-document.querySelectorAll("input[data-money]").forEach((el) =>
-  el.addEventListener("input", () => { const n = parseAmount(el.value); el.value = isNaN(n) ? "" : n.toLocaleString("en-US"); }));
-document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
-
-function switchTab(tab) {
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tab));
-  $("tab-tx").classList.toggle("hidden", tab !== "tx");
-  $("tab-loans").classList.toggle("hidden", tab !== "loans");
-  localStorage.setItem("oz_tab", tab);
-  if (tab === "loans") loadLoans(); else load();
-  window.scrollTo(0, 0);
-}
-document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
-
 async function loadLoans() {
   try {
     const data = await api(`/loans?today=${today()}`);
@@ -238,180 +290,218 @@ async function loadLoans() {
 }
 
 function renderLoans(sum) {
-  const m = Number(today().slice(5, 7));
+  loanState.summary = sum;
   $("l-remaining").textContent = fmt(sum.totalRemaining);
-  $("l-due-label").textContent = `${MN_MONTHS[m - 1]}д төлөх`;
+  $("l-due-label").textContent = `${Number(today().slice(5, 7))}-р сард төлөх`;
   $("l-due").textContent = fmt(sum.dueThisMonth);
-  const od = $("l-overdue");
-  od.classList.toggle("hidden", !sum.overdueCount);
-  od.textContent = sum.overdueCount ? `⚠ ${sum.overdueCount} зээлийн төлбөр хугацаа хэтэрсэн: ${fmt(sum.overdueAmount)}` : "";
+  $("l-active").textContent = String(sum.activeCount);
+  $("l-overdue").classList.toggle("hidden", !sum.overdueCount);
+  $("l-overdue").textContent = sum.overdueCount ? `${sum.overdueCount} зээлийн төлбөр хугацаа хэтэрсэн: ${fmt(sum.overdueAmount)}` : "";
 
   const box = $("loans");
-  if (!loanState.loans.length) { box.innerHTML = `<div class="card"><p class="empty">Бүртгэлтэй зээл алга.</p></div>`; return; }
+  if (!loanState.loans.length) { box.innerHTML = `<div class="card"><p class="empty">Зээл нэмэхийн тулд «+» товчийг дарна уу.</p></div>`; return; }
   const sorted = [...loanState.loans].sort((a, b) =>
     (a.calc.fullyPaid - b.calc.fullyPaid) || (b.calc.overdue - a.calc.overdue) || String(a.calc.nextDueDate).localeCompare(String(b.calc.nextDueDate)));
   box.innerHTML = sorted.map((l) => {
     const c = l.calc;
     const pct = c.scheduledTotal ? Math.min(100, Math.round((c.paidTotal / c.scheduledTotal) * 100)) : 0;
-    const badge = c.fullyPaid ? `<span class="badge green">Төлөгдсөн</span>`
-      : c.overdue ? `<span class="badge red">Хугацаа хэтэрсэн ${fmt(c.overdueAmount)}</span>`
-      : `<span class="badge">Дараагийн: ${esc(c.nextDueDate)}</span>`;
+    const badge = c.fullyPaid ? `<span class="badge green">Төлөгдсөн</span>` : c.overdue ? `<span class="badge red">Хугацаа хэтэрсэн</span>` : "";
+    const open = loanState.open.has(l.id), hist = loanState.hist.has(l.id);
     const pays = (l.payments || []).slice().reverse().map((p) => `
-      <li><div><div>${esc(p.date)} · <b>${fmt(p.amount)}</b></div>
-        <div class="meta">${p.principal !== null && p.principal !== undefined ? `үндсэн ${fmt(p.principal)} · хүү ${fmt(p.interest)}` : "нийт дүн"}${p.expenseId ? " · зарлагад орсон" : ""}${p.note ? " · " + esc(p.note) : ""}</div></div>
-        <button class="btn small danger" data-pdel="${esc(l.id)}|${esc(p.id)}">Устгах</button></li>`).join("");
+      <button class="row" data-pay-view="${esc(l.id)}|${esc(p.id)}">
+        <div class="main"><div class="title">${fmtDate(p.date)}</div>
+          <div class="sub">${p.principal != null ? `үндсэн ${fmt(p.principal)} · хүү ${fmt(p.interest)}` : "нийт дүн"}${p.expenseId ? " · зарлагад орсон" : ""}</div></div>
+        <div class="amt">${fmt(p.amount)}</div>
+      </button>`).join("");
     return `<div class="card loan ${c.overdue ? "overdue" : ""}">
-      <div class="head"><div><h3>${esc(l.lender)}</h3><div class="muted small">${fmt(l.principal)} · сарын ${fmtRate(l.monthlyRate)}% · ${l.termMonths} сар · сар бүрийн ${l.paymentDay}-нд</div></div>${badge}</div>
-      <div class="kv">
-        <div class="big"><span>Үлдэгдэл (хуваарь)</span><b>${fmt(c.remaining)}</b></div>
-        <div><span>Төлсөн</span><b>${fmt(c.paidTotal)}</b></div>
+      <div class="loan-head"><h3>${esc(l.lender)}</h3>${badge}</div>
+      <div class="loan-rem">${fmt(c.remaining)}</div>
+      <p class="loan-next">${c.fullyPaid ? "Бүрэн төлөгдсөн" : `Дараагийн төлөлт: <b>${fmtDate(c.nextDueDate)} · ${fmt(c.nextDueAmount)}</b>`}</p>
+      <div class="progress-row"><div class="progress"><i data-w="${pct}"></i></div><span class="caption">${c.coveredInstallments}/${l.termMonths} сар</span></div>
+      ${c.fullyPaid ? "" : c.overdue
+        ? `<button class="btn primary block" data-pay="${esc(l.id)}" data-amt="${c.overdueAmount}">${fmt(c.overdueAmount)} төлөх</button>`
+        : `<button class="btn secondary block" data-pay="${esc(l.id)}">Төлбөр бүртгэх</button>`}
+      <div class="loan-tools">
+        <button class="btn text more-btn" data-more="${esc(l.id)}" aria-expanded="${open}">Дэлгэрэнгүй ${open ? "▴" : "▾"}</button>
+        <div class="right">
+          <button class="icon-btn" data-hist="${esc(l.id)}" aria-label="Төлбөрийн түүх" aria-expanded="${hist}">${ICON.clock}</button>
+          <button class="icon-btn" data-ledit="${esc(l.id)}" aria-label="Зээл засах">${ICON.edit}</button>
+        </div>
+      </div>
+      <div class="kv ${open ? "" : "hidden"}">
+        <div><span>Зээлийн дүн</span><b>${fmt(l.principal)}</b></div>
+        <div><span>Сарын хүү</span><b>${fmtRate(l.monthlyRate)}%</b></div>
         <div><span>Сарын төлбөр</span><b>${fmt(l.monthlyPayment)}</b></div>
+        <div><span>Төлөх өдөр</span><b>Сар бүрийн ${l.paymentDay}</b></div>
+        <div><span>Төлсөн</span><b>${fmt(c.paidTotal)}</b></div>
         <div><span>Нийт төлөх (хуваарь)</span><b>${fmt(c.scheduledTotal)}</b></div>
-        ${c.fullyPaid ? "" : `<div><span>Дараагийн төлөлт</span><b>${esc(c.nextDueDate)} · ${fmt(c.nextDueAmount)}</b></div>`}
-        <div><span>Төлсөн сар</span><b>${c.coveredInstallments} / ${l.termMonths}</b></div>
-        ${c.principalRemaining !== null ? `<div><span>Үндсэн зээлийн үлдэгдэл</span><b>${fmt(c.principalRemaining)}</b></div><div><span>Төлсөн хүү</span><b>${fmt(c.interestPaid)}</b></div>` : ""}
+        <div><span>Эхэлсэн</span><b>${fmtDate(l.startDate)}</b></div>
+        <div><span>Дуусах</span><b>${fmtDate(c.endDate)}</b></div>
+        ${c.principalRemaining != null ? `<div><span>Үндсэн зээлийн үлдэгдэл</span><b>${fmt(c.principalRemaining)}</b></div><div><span>Төлсөн хүү</span><b>${fmt(c.interestPaid)}</b></div>` : ""}
+        ${l.note ? `<div class="full"><span>Тэмдэглэл</span><b>${esc(l.note)}</b></div>` : ""}
       </div>
-      <div class="progress"><i data-w="${pct}"></i></div>
-      ${l.note ? `<p class="muted small">${esc(l.note)}</p>` : ""}
-      <div class="btns">
-        ${c.fullyPaid ? "" : `<button class="btn primary small" data-pay="${esc(l.id)}">Төлбөр бүртгэх</button>`}
-        <button class="btn small" data-hist="${esc(l.id)}">Түүх (${(l.payments || []).length})</button>
-        <button class="btn small" data-ledit="${esc(l.id)}">Засах</button>
-        <button class="btn small danger" data-ldel="${esc(l.id)}">Устгах</button>
-      </div>
-      <ul class="payments ${loanState.open.has(l.id) ? "" : "hidden"}" data-plist="${esc(l.id)}">${pays || `<li class="muted">Төлбөр бүртгээгүй</li>`}</ul>
+      <div class="payments ${hist ? "" : "hidden"}">${pays || `<p class="empty">Төлбөр бүртгээгүй</p>`}</div>
     </div>`;
   }).join("");
   box.querySelectorAll(".progress i[data-w]").forEach((el) => { el.style.width = el.dataset.w + "%"; });
 }
+$("loan-info").addEventListener("click", () => openSheet("info-sheet"));
 
-function updateSuggest() {
-  const P = parseAmount($("ln-principal").value), r = Number($("ln-rate").value), n = Number($("ln-term").value);
-  const el = $("ln-suggest");
-  if (!(P > 0) || !(n > 0) || $("ln-rate").value === "" || r < 0) { el.classList.add("hidden"); return; }
-  const a = annuity(P, r, n);
-  el.innerHTML = `<span>Санал болгох (annuity): <b>${fmt(a)}</b>/сар</span><button type="button" class="btn small" id="use-suggest">Ашиглах</button>`;
-  el.classList.remove("hidden");
-  $("use-suggest").addEventListener("click", () => { $("ln-payment").value = a.toLocaleString("en-US"); });
+$("loans").addEventListener("click", (ev) => {
+  const t = ev.target.closest("button");
+  if (!t) return;
+  const find = (id) => loanState.loans.find((l) => l.id === id);
+  const toggle = (set, id) => { set.has(id) ? set.delete(id) : set.add(id); loadLoansCached(); };
+  if (t.dataset.pay) openPaySheet(find(t.dataset.pay), t.dataset.amt ? Number(t.dataset.amt) : null);
+  else if (t.dataset.ledit) openLoanSheet(find(t.dataset.ledit));
+  else if (t.dataset.more) toggle(loanState.open, t.dataset.more);
+  else if (t.dataset.hist) toggle(loanState.hist, t.dataset.hist);
+  else if (t.dataset.payView) {
+    const [lid, pid] = t.dataset.payView.split("|");
+    const loan = find(lid);
+    openPayView(loan, loan.payments.find((p) => p.id === pid));
+  }
+});
+function loadLoansCached() { if (loanState.summary) renderLoans(loanState.summary); }
+
+// --- Зээлийн sheet ---
+function updateLoanAuto() {
+  const P = parseAmount($("ln-principal").value), r = parseDecimal($("ln-rate").value), n = parseAmount($("ln-term").value);
+  const a = P > 0 && n > 0 && r >= 0 ? annuity(P, r, n) : 0;
+  if (loanState.autoPay) {
+    $("ln-payment").value = a ? fmtNum(a) : "";
+    $("ln-payment-help").textContent = a ? "Annuity (тэнцүү төлбөр)-аар автоматаар бодсон. Гэрээнийхээ дүнгээр засаж болно." : "Дүн, хүү, хугацааг оруулбал сарын төлбөрийг автоматаар бодно.";
+  } else {
+    $("ln-payment-help").innerHTML = a ? `Гараар оруулсан. Annuity-аар: <b class="money">${fmt(a)}</b> · <button type="button" class="btn text" id="ln-reauto">Дахин бодох</button>` : "Гараар оруулсан.";
+    const b = $("ln-reauto");
+    if (b) b.addEventListener("click", () => { loanState.autoPay = true; updateLoanAuto(); });
+  }
 }
-["ln-principal", "ln-rate", "ln-term"].forEach((id) => $(id).addEventListener("input", updateSuggest));
+["ln-principal", "ln-rate", "ln-term"].forEach((id) => $(id).addEventListener("input", updateLoanAuto));
+$("ln-payment").addEventListener("input", () => { loanState.autoPay = false; updateLoanAuto(); });
+$("ln-day").addEventListener("input", () => { loanState.autoDay = false; });
 
-function openLoanForm(loan) {
-  loanState.editingId = loan ? loan.id : null;
+function openLoanSheet(loan) {
+  loanState.editing = loan || null;
   $("loan-form").reset();
-  $("loan-title").textContent = loan ? "Зээл засах" : "Зээл нэмэх";
   $("loan-error").textContent = "";
+  $("loan-title").textContent = loan ? "Зээл засах" : "Зээл нэмэх";
+  $("loan-delete").classList.toggle("hidden", !loan);
   const t = today();
   $("ln-lender").value = loan?.lender || "";
-  $("ln-principal").value = loan ? loan.principal.toLocaleString("en-US") : "";
-  $("ln-rate").value = loan ? loan.monthlyRate : "";
-  $("ln-start").value = loan?.startDate || t;
+  $("ln-principal").value = loan ? fmtNum(loan.principal) : "";
+  $("ln-rate").value = loan ? fmtRate(loan.monthlyRate) : "";
   $("ln-term").value = loan?.termMonths || "";
-  $("ln-payment").value = loan ? loan.monthlyPayment.toLocaleString("en-US") : "";
-  $("ln-day").value = loan?.paymentDay || Number(t.slice(8, 10));
+  $("ln-payment").value = loan ? fmtNum(loan.monthlyPayment) : "";
   $("ln-note").value = loan?.note || "";
-  updateSuggest();
-  $("loan-dialog").showModal();
+  loanState.autoPay = !loan;   // засах үед хадгалсан төлбөрийг өөрчлөхгүй
+  loanState.autoDay = !loan;
+  setLoanStart(loan?.startDate || t);
+  $("ln-day").value = loan?.paymentDay || Number(t.slice(8, 10));
+  updateLoanAuto();
+  openSheet("loan-sheet");
+  if (!loan) $("ln-lender").focus();
 }
-$("add-loan").addEventListener("click", () => openLoanForm(null));
 
 $("loan-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  $("loan-error").textContent = "";
   const body = {
     lender: $("ln-lender").value.trim(),
     principal: parseAmount($("ln-principal").value),
-    monthlyRate: Number($("ln-rate").value),
+    monthlyRate: parseDecimal($("ln-rate").value),
     startDate: $("ln-start").value,
-    termMonths: Number($("ln-term").value),
+    termMonths: parseAmount($("ln-term").value),
     monthlyPayment: parseAmount($("ln-payment").value),
-    paymentDay: Number($("ln-day").value),
+    paymentDay: parseAmount($("ln-day").value),
     note: $("ln-note").value.trim(),
   };
   try {
-    if (loanState.editingId) await api(`/loans/${loanState.editingId}`, { method: "PUT", body });
+    if (loanState.editing) await api(`/loans/${loanState.editing.id}`, { method: "PUT", body });
     else await api("/loans", { method: "POST", body });
-    $("loan-dialog").close();
-    toast(loanState.editingId ? "Хадгаллаа" : "Зээл нэмлээ");
+    closeSheet("loan-sheet");
+    toast(loanState.editing ? "Хадгаллаа" : "Зээл нэмлээ");
     loadLoans();
   } catch (e) { $("loan-error").textContent = e.message; }
 });
+$("loan-delete").addEventListener("click", async () => {
+  try {
+    const r = await api(`/loans/${loanState.editing.id}`, { method: "DELETE" });
+    closeSheet("loan-sheet"); loadLoans(); undoToast(r.undoToken, loadLoans);
+  } catch (e) { $("loan-error").textContent = e.message; }
+});
 
-function openPayForm(loan) {
-  loanState.payLoanId = loan.id;
+// --- Төлбөр бүртгэх ---
+function openPaySheet(loan, amount) {
+  loanState.payLoan = loan;
   $("pay-form").reset();
   $("pay-error").textContent = "";
-  $("pay-lender").textContent = `${loan.lender} · дараагийн төлөлт ${loan.calc.nextDueDate || "—"}`;
-  $("pm-date").value = today();
-  $("pm-amount").value = (loan.calc.nextDueAmount || loan.monthlyPayment).toLocaleString("en-US");
+  $("pay-lender").textContent = `${loan.lender} · дараагийн төлөлт ${fmtDate(loan.calc.nextDueDate)}`;
+  $("pm-amount").value = fmtNum(amount || loan.calc.nextDueAmount || loan.monthlyPayment);
+  setPayDate(today());
   $("pm-expense").checked = true;
   $("pm-split-wrap").classList.add("hidden");
-  $("pay-dialog").showModal();
+  openSheet("pay-sheet");
+}
+function suggestSplit() {
+  const l = loanState.payLoan;
+  const amt = parseAmount($("pm-amount").value) || 0;
+  const base = l.calc.principalRemaining ?? l.principal;
+  const interest = Math.min(amt, Math.round(base * l.monthlyRate / 100));
+  $("pm-interest").value = fmtNum(interest);
+  $("pm-principal").value = fmtNum(Math.max(0, amt - interest));
 }
 $("pm-split").addEventListener("change", () => {
-  const on = $("pm-split").checked;
-  $("pm-split-wrap").classList.toggle("hidden", !on);
-  if (on && !$("pm-interest").value) {
-    // Хүүгийн санал: үндсэн зээлийн үлдэгдэл × сарын хүү
-    const l = loanState.loans.find((x) => x.id === loanState.payLoanId);
-    const base = l.calc.principalRemaining ?? l.principal;
-    const interest = Math.min(parseAmount($("pm-amount").value) || 0, Math.round(base * l.monthlyRate / 100));
-    $("pm-interest").value = interest.toLocaleString("en-US");
-    $("pm-principal").value = Math.max(0, (parseAmount($("pm-amount").value) || 0) - interest).toLocaleString("en-US");
-  }
+  $("pm-split-wrap").classList.toggle("hidden", !$("pm-split").checked);
+  if ($("pm-split").checked) suggestSplit();
 });
+$("pm-amount").addEventListener("input", () => { if ($("pm-split").checked) suggestSplit(); });
 $("pm-interest").addEventListener("input", () => {
   const a = parseAmount($("pm-amount").value), i = parseAmount($("pm-interest").value);
-  if (a > 0 && i >= 0 && i <= a) $("pm-principal").value = (a - i).toLocaleString("en-US");
+  if (a > 0 && i >= 0 && i <= a) $("pm-principal").value = fmtNum(a - i);
 });
-
 $("pay-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  $("pay-error").textContent = "";
   const split = $("pm-split").checked;
   const body = {
-    date: $("pm-date").value,
-    amount: parseAmount($("pm-amount").value),
+    date: $("pm-date").value, amount: parseAmount($("pm-amount").value),
     principal: split ? parseAmount($("pm-principal").value) : null,
     interest: split ? parseAmount($("pm-interest").value) : null,
-    note: $("pm-note").value.trim(),
-    addExpense: $("pm-expense").checked,
+    note: $("pm-note").value.trim(), addExpense: $("pm-expense").checked,
   };
+  if (!(body.amount > 0)) return ($("pay-error").textContent = "Дүнгээ оруулна уу");
   if (split && (isNaN(body.principal) || isNaN(body.interest))) return ($("pay-error").textContent = "Үндсэн болон хүүгийн дүнг оруулна уу");
   try {
-    await api(`/loans/${loanState.payLoanId}/payments`, { method: "POST", body });
-    $("pay-dialog").close();
-    toast(body.addExpense ? "Төлбөр бүртгэж, зарлагад нэмлээ" : "Төлбөр бүртгэлээ");
+    await api(`/loans/${loanState.payLoan.id}/payments`, { method: "POST", body });
+    closeSheet("pay-sheet");
+    toast(body.addExpense ? "Бүртгэж, зарлагад нэмлээ" : "Төлбөр бүртгэлээ");
     loadLoans();
   } catch (e) { $("pay-error").textContent = e.message; }
 });
 
-$("loans").addEventListener("click", async (ev) => {
-  const t = ev.target.closest("button");
-  if (!t) return;
-  const find = (id) => loanState.loans.find((l) => l.id === id);
-  if (t.dataset.pay) openPayForm(find(t.dataset.pay));
-  if (t.dataset.ledit) openLoanForm(find(t.dataset.ledit));
-  if (t.dataset.hist) {
-    const id = t.dataset.hist;
-    loanState.open.has(id) ? loanState.open.delete(id) : loanState.open.add(id);
-    document.querySelector(`[data-plist="${id}"]`).classList.toggle("hidden");
-  }
-  if (t.dataset.ldel && confirm("Энэ зээлийг устгах уу? Төлбөрийн түүх устна. Зарлагад орсон бичлэгүүд Гүйлгээ хэсэгт үлдэнэ.")) {
-    try { await api(`/loans/${t.dataset.ldel}`, { method: "DELETE" }); toast("Зээл устгалаа"); loadLoans(); } catch (e) { toast(e.message); }
-  }
-  if (t.dataset.pdel) {
-    const [lid, pid] = t.dataset.pdel.split("|");
-    if (!confirm("Энэ төлбөрийг устгах уу? Холбогдсон зарлагын бичлэг мөн устна.")) return;
-    try { await api(`/loans/${lid}/payments/${pid}`, { method: "DELETE" }); toast("Төлбөр устгалаа"); loadLoans(); } catch (e) { toast(e.message); }
-  }
+// --- Төлбөрийн дэлгэрэнгүй + устгах ---
+function openPayView(loan, p) {
+  loanState.viewPay = { loan, p };
+  $("pmview-title").textContent = `${loan.lender} · төлбөр`;
+  $("pmview-body").innerHTML = `
+    <div><dt>Огноо</dt><dd>${fmtDate(p.date)}</dd></div>
+    <div><dt>Дүн</dt><dd>${fmt(p.amount)}</dd></div>
+    ${p.principal != null ? `<div><dt>Үндсэн</dt><dd>${fmt(p.principal)}</dd></div><div><dt>Хүү</dt><dd>${fmt(p.interest)}</dd></div>` : ""}
+    <div class="full"><dt>Зарлага</dt><dd>${p.expenseId ? "Гүйлгээнд «Зээлийн төлбөр»-өөр орсон" : "Зарлагад нэмээгүй"}</dd></div>
+    ${p.note ? `<div class="full"><dt>Тэмдэглэл</dt><dd>${esc(p.note)}</dd></div>` : ""}`;
+  openSheet("pmview-sheet");
+}
+$("pmview-delete").addEventListener("click", async () => {
+  const { loan, p } = loanState.viewPay;
+  try {
+    const r = await api(`/loans/${loan.id}/payments/${p.id}`, { method: "DELETE" });
+    closeSheet("pmview-sheet"); loadLoans(); undoToast(r.undoToken, loadLoans);
+  } catch (e) { toast(e.message); }
 });
 
-// --- Эхлэл ---
+// ================= Эхлэл =================
 (async () => {
   state.month = localStorage.getItem("oz_month") || today().slice(0, 7);
-  try {
-    await api("/me"); showApp(); setMonth(state.month);
-    if (localStorage.getItem("oz_tab") === "loans") switchTab("loans");
-  } catch { showLogin(); }
+  $("month-label").textContent = monthLabel(state.month);
+  try { await api("/me"); showApp(); switchTab(localStorage.getItem("oz_tab") || "tx"); }
+  catch { showLogin(); }
 })();

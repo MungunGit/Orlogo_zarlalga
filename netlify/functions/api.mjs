@@ -5,7 +5,9 @@ import { isValidDate, validateLoan, validatePayment, computeLoan, summarizeLoans
 
 const STORE_NAME = "orlogo-zarlaga";
 const COOKIE = "oz_session";
-const SESSION_TTL = 7 * 24 * 3600; // 7 хоног (секунд)
+const SESSION_TTL = 7 * 24 * 3600; // "Сануулах" сонгоогүй: browser session cookie, сервер 7 хоногоор хязгаарлана
+const REMEMBER_TTL = 30 * 24 * 3600; // "Энэ төхөөрөмж дээр сануулах": 30 хоног
+const UNDO_TTL_MS = 60 * 60 * 1000; // устгасан зүйлийг 1 цагийн дотор сэргээж болно (UI 5 сек харуулна)
 const TYPES = ["income", "expense"];
 const MAX_AMOUNT = 1e13;
 
@@ -36,8 +38,8 @@ function safeEq(a, b) {
   return timingSafeEqual(ha, hb) && ba.length === bb.length;
 }
 
-function makeSession() {
-  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL;
+function makeSession(ttl) {
+  const exp = Math.floor(Date.now() / 1000) + ttl;
   const payload = `v1.${exp}.${randomUUID()}`;
   return `${payload}.${sign(payload)}`;
 }
@@ -60,8 +62,10 @@ function isAuthed(req) {
   return v === "v1" && Number(exp) > Date.now() / 1000;
 }
 
+// maxAge === null → session cookie (browser хаахад устна); хугацааг токен доторх exp-ээр сервер шалгана
 function cookieHeader(value, maxAge) {
-  return `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+  const age = maxAge === null ? "" : `; Max-Age=${maxAge}`;
+  return `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Strict${age}`;
 }
 
 const store = () => getStore({ name: STORE_NAME, consistency: "strong" });
@@ -86,15 +90,35 @@ async function addEntry(entry) {
   await writeMonth(m, list);
   return full;
 }
+// --- Устгасныг буцаах (undo) ---
+async function putTrash(kind, data) {
+  const s = store();
+  // хуучирсан trash-ийг цэвэрлэх
+  try {
+    const { blobs } = await s.list({ prefix: "trash/" });
+    const cutoff = Date.now() - UNDO_TTL_MS;
+    await Promise.all(blobs.filter((b) => Number(b.key.split("/")[1]?.split("_")[0]) < cutoff).map((b) => s.delete(b.key)));
+  } catch (e) { console.error("trash cleanup", e); }
+  const token = `${Date.now()}_${randomUUID()}`;
+  await s.setJSON(`trash/${token}`, { kind, data });
+  return token;
+}
+async function restoreEntry(entry) {
+  const m = entry.date.slice(0, 7);
+  const list = await readMonth(m);
+  if (!list.some((e) => e.id === entry.id)) list.push(entry);
+  await writeMonth(m, list);
+}
+
 async function removeEntry(id) {
   const m = String(id || "").slice(0, 7);
   if (!isMonth(m)) return false;
   const list = await readMonth(m);
   const idx = list.findIndex((e) => e.id === id);
-  if (idx < 0) return false;
-  list.splice(idx, 1);
+  if (idx < 0) return null;
+  const [removed] = list.splice(idx, 1);
   await writeMonth(m, list);
-  return true;
+  return removed;
 }
 
 async function readMonth(m) {
@@ -156,7 +180,9 @@ export default async (req) => {
         await new Promise((r) => setTimeout(r, 600)); // brute-force удаашруулах
         return json({ error: "Нууц үг буруу байна" }, 401);
       }
-      return json({ ok: true }, 200, { "set-cookie": cookieHeader(makeSession(), SESSION_TTL) });
+      const remember = body.remember === true;
+      const ttl = remember ? REMEMBER_TTL : SESSION_TTL;
+      return json({ ok: true, remember }, 200, { "set-cookie": cookieHeader(makeSession(ttl), remember ? ttl : null) });
     }
     if (path === "/logout" && method === "POST") {
       return json({ ok: true }, 200, { "set-cookie": cookieHeader("", 0) });
@@ -191,9 +217,9 @@ export default async (req) => {
       if (idx < 0) return json({ error: "Бичлэг олдсонгүй" }, 404);
 
       if (method === "DELETE") {
-        list.splice(idx, 1);
+        const [removed] = list.splice(idx, 1);
         await writeMonth(oldMonth, list);
-        return json({ ok: true });
+        return json({ ok: true, undoToken: await putTrash("entry", removed) });
       }
 
       const body = await readBody(req);
@@ -216,6 +242,33 @@ export default async (req) => {
       list.splice(idx, 1);
       await writeMonth(oldMonth, list);
       return json({ entry: moved });
+    }
+
+    // --- Устгасныг сэргээх ---
+    if (path === "/undo" && method === "POST") {
+      const body = await readBody(req);
+      const token = String(body?.token || "");
+      if (!/^\d{13}_[0-9a-f-]{36}$/.test(token)) return json({ error: "Буруу token" }, 400);
+      if (Date.now() - Number(token.split("_")[0]) > UNDO_TTL_MS) return json({ error: "Сэргээх хугацаа дууссан" }, 410);
+      const key = `trash/${token}`;
+      const item = await store().get(key, { type: "json" });
+      if (!item) return json({ error: "Сэргээх зүйл олдсонгүй эсвэл аль хэдийн сэргээсэн" }, 410);
+      if (item.kind === "entry") await restoreEntry(item.data);
+      else if (item.kind === "loan") {
+        const loans = await readLoans();
+        if (!loans.some((l) => l.id === item.data.id)) loans.push(item.data);
+        await writeLoans(loans);
+      } else if (item.kind === "payment") {
+        const loans = await readLoans();
+        const loan = loans.find((l) => l.id === item.data.loanId);
+        if (!loan) return json({ error: "Зээл нь устсан байна" }, 409);
+        if (!loan.payments.some((p) => p.id === item.data.payment.id))
+          loan.payments = [...loan.payments, item.data.payment].sort((a, b) => a.date.localeCompare(b.date));
+        await writeLoans(loans);
+        if (item.data.expense) await restoreEntry(item.data.expense);
+      }
+      await store().delete(key);
+      return json({ ok: true, kind: item.kind });
     }
 
     // --- Зээл ---
@@ -260,9 +313,9 @@ export default async (req) => {
       }
       if (!isPayments && method === "DELETE") {
         // Холбогдсон зарлагын бичлэгүүд гүйлгээний түүхэнд үлдэнэ (бодит зарцуулалт байсан тул)
-        list.splice(idx, 1);
+        const [removed] = list.splice(idx, 1);
         await writeLoans(list);
-        return json({ ok: true });
+        return json({ ok: true, undoToken: await putTrash("loan", removed) });
       }
       if (isPayments && !payId && method === "POST") {
         const body = await readBody(req);
@@ -285,10 +338,11 @@ export default async (req) => {
         if (pIdx < 0) return json({ error: "Төлбөр олдсонгүй" }, 404);
         const [removed] = loan.payments.splice(pIdx, 1);
         // Энэ төлбөрөөс үүссэн зарлагын бичлэгийг хамт устгана
-        const expenseRemoved = removed.expenseId ? await removeEntry(removed.expenseId) : false;
+        const expense = removed.expenseId ? await removeEntry(removed.expenseId) : null;
         loan.updatedAt = now;
         await writeLoans(list);
-        return json({ ok: true, expenseRemoved });
+        const undoToken = await putTrash("payment", { loanId, payment: removed, expense });
+        return json({ ok: true, expenseRemoved: !!expense, undoToken });
       }
     }
 
