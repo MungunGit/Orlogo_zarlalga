@@ -12,8 +12,12 @@ const loanState = { loans: [], editing: null, payLoan: null, viewPay: null, open
 // ================= Туслах функцууд =================
 const pad = (n) => String(n).padStart(2, "0");
 const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const today = () => isoDate(new Date());
-const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return isoDate(d); };
+// "Өнөөдөр" — Улаанбаатарын цагаар (утасны цагийн бүсээс үл хамаарна)
+const TZ = "Asia/Ulaanbaatar";
+const today = () => { try { return new Date().toLocaleDateString("sv-SE", { timeZone: TZ }); } catch { return isoDate(new Date()); } };
+const addDays = (iso, n) => { const t = new Date(iso + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const yesterday = () => addDays(today(), -1);
+const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
 const fmt = (n) => (n < 0 ? "−" : "") + Math.abs(n).toLocaleString("en-US") + "₮";
 const fmtNum = (n) => (Number.isFinite(n) ? n.toLocaleString("en-US") : "");
 const parseAmount = (s) => { const d = String(s).replace(/[^\d]/g, ""); return d ? Number(d) : NaN; };
@@ -43,6 +47,34 @@ const loanDueDate = (startDate, paymentDay, k) => {
   return `${yy}-${pad(mm)}-${pad(Math.min(paymentDay, dim))}`;
 };
 const SCHED_MAX = 60;
+
+// Апп бүрийн тогтмол өнгө (улаанаас зайлсхийсэн; цагаан дээр ≥4.5:1 тодрол). Мэдэгдэх аппуудад давхцахгүй өнгө,
+// шинэ аппуудад нэрийн hash-аар нэмэлт палитраас сонгоно (мэдэгдэх 9-тэй давхцахгүй) → дахин ачаалахад өөрчлөгдөхгүй.
+const APP_PALETTE = ["#0F766E", "#4338CA", "#B45309", "#7E22CE", "#A21CAF", "#15803D", "#0369A1", "#334155", "#4D7C0F"];
+const APP_EXTRA = ["#1D4ED8", "#854D0E", "#6D28D9", "#0E7490", "#3F6212", "#57534E", "#9333EA", "#065F46"]; // шинэ аппуудад
+const APP_COLOR_FIXED = {
+  "numur app": 0, "tus app": 1, "simple app": 2, "sono app": 3, "pocket": 4,
+  "lendmn": 5, "zeel.mn": 6, "cash24": 7, "pays.mn": 8,
+};
+function appColor(key) {
+  if (key in APP_COLOR_FIXED) return APP_PALETTE[APP_COLOR_FIXED[key]];
+  let h = 2166136261; for (const ch of key) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return APP_EXTRA[h % APP_EXTRA.length];
+}
+const appInitial = (name) => (String(name).trim().match(/[\p{L}\p{N}]/u) || ["?"])[0].toLocaleUpperCase("mn");
+// Дараагийн төлөлт хүртэлх хоног
+function dueInfo(date, { overdue = false, paid = false } = {}) {
+  if (paid) return { text: "Төлөгдсөн", cls: "paid" };
+  if (overdue) return { text: "Хэтэрсэн", cls: "late" };
+  if (!date) return { text: "", cls: "" };
+  const d = daysBetween(today(), date);
+  if (d < 0) return { text: "Хэтэрсэн", cls: "late" };
+  if (d === 0) return { text: "Өнөөдөр", cls: "soon" };
+  if (d === 1) return { text: "Маргааш", cls: "soon" };
+  return { text: `${d} хоногийн дараа`, cls: d <= 7 ? "soon" : "" };
+}
+const duePill = (i) => (i.text ? `<span class="due-pill ${i.cls}">${i.text}</span>` : "");
+const avatar = (name) => `<span class="app-dot" aria-hidden="true">${esc(appInitial(name))}</span>`;
 const groupKey = (name) => name.toLocaleLowerCase("mn").replace(/\s+/g, " ").trim();
 const ICON = {
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -416,23 +448,29 @@ function renderLoans(sum) {
   const g = loanState.group && groups.find((x) => x.key === loanState.group);
   if (!g) {
     // Апп тус бүр нэг карт: нэр, зээлийн тоо, нийт үлдэгдэл, хамгийн ойрын төлөлт
-    box.innerHTML = `<h2 class="section-title">Апп / байгууллагаар</h2>` + groups.map((x) => `
-      <button type="button" class="card loan-group ${x.overdue ? "overdue" : ""}" data-group="${esc(x.key)}" aria-label="${esc(x.name)}: ${x.loans.length} зээл, үлдэгдэл ${fmt(x.remaining)}">
-        <div class="lg-head"><h3>${esc(x.name)}</h3><span class="badge">${x.loans.length} зээл</span><span class="chev" aria-hidden="true">›</span></div>
-        <div class="loan-rem">${fmt(x.remaining)}</div>
+    box.innerHTML = `<h2 class="section-title">Апп / байгууллагаар · ойрын төлөлт эхэнд</h2>` + groups.map((x) => `
+      <button type="button" class="card loan-group app-c ${x.overdue ? "overdue" : ""}" data-group="${esc(x.key)}" data-color="${x.color}" aria-label="${esc(x.name)}: ${x.loans.length} зээл, үлдэгдэл ${fmt(x.remaining)}${x.due.text ? ", " + x.due.text : ""}">
+        <div class="lg-head">${avatar(x.name)}<h3>${esc(x.name)}</h3><span class="badge">${x.loans.length} зээл</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="rem-row"><div class="loan-rem">${fmt(x.remaining)}</div>${duePill(x.due)}</div>
         ${groupNextHtml(x)}
       </button>`).join("");
+    applyAppColors(box);
     return;
   }
   box.innerHTML = `
-    <section class="card group-head">
-      <div class="lg-head"><h3>${esc(g.name)}</h3><span class="badge">${g.loans.length} зээл</span></div>
-      <div class="loan-rem">${fmt(g.remaining)}</div>
+    <section class="card group-head app-c ${g.overdue ? "overdue" : ""}" data-color="${g.color}">
+      <div class="lg-head">${avatar(g.name)}<h3>${esc(g.name)}</h3><span class="badge">${g.loans.length} зээл</span></div>
+      <div class="rem-row"><div class="loan-rem">${fmt(g.remaining)}</div>${duePill(g.due)}</div>
       ${groupNextHtml(g)}
     </section>`
-    + g.loans.map(loanCardHtml).join("")
+    + g.loans.map((l) => loanCardHtml(l, g.color)).join("")
     + `<button type="button" class="btn secondary block group-add" data-gadd="1">+ ${esc(g.name)}: шинэ зээл нэмэх</button>`;
   box.querySelectorAll(".progress i[data-w]").forEach((el) => { el.style.width = el.dataset.w + "%"; });
+  applyAppColors(box);
+}
+// CSP (style-src 'self') inline style attribute-ийг хориглодог тул өнгийг CSSOM-оор онооно
+function applyAppColors(root) {
+  root.querySelectorAll("[data-color]").forEach((el) => el.style.setProperty("--app-c", el.dataset.color));
 }
 
 function loanGroups() {
@@ -446,8 +484,10 @@ function loanGroups() {
     const loans = sortLoans(g.loans);
     const active = loans.filter((l) => !l.calc.fullyPaid);
     const nextDate = active.map((l) => l.calc.nextDueDate).filter(Boolean).sort()[0] || null;
+    const overdue = loans.some((l) => l.calc.overdue);
     return {
-      ...g, loans,
+      ...g, loans, color: appColor(g.key),
+      due: dueInfo(nextDate, { overdue, paid: active.length === 0 }),
       remaining: loans.reduce((s, l) => s + l.calc.remaining, 0),
       overdue: loans.some((l) => l.calc.overdue),
       overdueAmount: loans.reduce((s, l) => s + l.calc.overdueAmount, 0),
@@ -503,7 +543,7 @@ function installmentsHtml(l) {
   }).join("")}</ol></div>`;
 }
 
-function loanCardHtml(l) {
+function loanCardHtml(l, color) {
     const c = l.calc;
     const pct = c.scheduledTotal ? Math.min(100, Math.round((c.paidTotal / c.scheduledTotal) * 100)) : 0;
     const badge = c.fullyPaid ? `<span class="badge green">Төлөгдсөн</span>` : c.overdue ? `<span class="badge red">Хугацаа хэтэрсэн</span>` : "";
@@ -514,9 +554,9 @@ function loanCardHtml(l) {
           <div class="sub">${p.principal != null ? `үндсэн ${fmt(p.principal)} · хүү ${fmt(p.interest)}` : "нийт дүн"}${p.expenseId ? " · зарлагад орсон" : ""}</div></div>
         <div class="amt">${fmt(p.amount)}</div>
       </button>`).join("");
-    return `<div class="card loan ${c.overdue ? "overdue" : ""}">
+    return `<div class="card loan ${color ? "app-c" : ""} ${c.overdue ? "overdue" : ""}" ${color ? `data-color="${color}"` : ""}>
       <div class="loan-head"><h3>${esc(l.lender)}</h3>${badge}</div>
-      <div class="loan-rem">${fmt(c.remaining)}</div>
+      <div class="rem-row"><div class="loan-rem">${fmt(c.remaining)}</div>${c.fullyPaid || c.overdue ? "" : duePill(dueInfo(c.nextDueDate))}</div>
       <p class="loan-next">${c.fullyPaid ? "Бүрэн төлөгдсөн" : `Дараагийн төлөлт: <b>${fmtDate(c.nextDueDate)} · ${fmt(c.nextDueAmount)}</b>`}</p>
       <div class="progress-row"><div class="progress"><i data-w="${pct}"></i></div><span class="caption">${c.coveredInstallments}/${l.termMonths} сар</span></div>
       ${c.fullyPaid ? "" : c.overdue

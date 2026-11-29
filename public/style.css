@@ -239,3 +239,19 @@ button[disabled]{opacity:.7;cursor:default}
 .kv .sched-list li em{font-style:normal;font-size:12px;font-weight:600;color:var(--muted)}
 .kv .sched-list li em.ok{color:var(--income)}.kv .sched-list li em.bad{color:var(--danger)}
 #ln-sched-help{margin:0 0 8px;font-weight:600;color:var(--text)}
+
+/* ===== Апп бүрийн өнгө + хоног ===== */
+.app-c{--app-c:#64748B;border-left:6px solid var(--app-c)}
+.card.app-c{padding-left:14px}
+.loan-group.app-c.overdue,.loan.app-c.overdue,.group-head.app-c.overdue{border-color:#DC2626;border-left-color:var(--app-c);box-shadow:0 0 0 1px #DC2626 inset}
+.app-dot{flex:none;width:32px;height:32px;border-radius:999px;background:var(--app-c);color:#fff;font-weight:700;font-size:15px;display:inline-flex;align-items:center;justify-content:center}
+.app-c .lg-head .badge{background:#F1F5F9;color:var(--app-c)}
+@supports (background:color-mix(in srgb,red 10%,#fff)){.app-c .lg-head .badge{background:color-mix(in srgb,var(--app-c) 12%,#fff);color:var(--app-c)}
+.group-head.app-c{background:color-mix(in srgb,var(--app-c) 7%,#fff);border-color:color-mix(in srgb,var(--app-c) 30%,#fff);border-left-color:var(--app-c)}}
+.group-head.app-c.overdue{border-color:#DC2626;border-left-color:var(--app-c)}
+.rem-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rem-row .loan-rem{margin-bottom:2px}
+.due-pill{flex:none;font-size:13px;font-weight:700;padding:5px 10px;border-radius:999px;background:#EEF2F7;color:#1F2937;white-space:nowrap;margin-top:6px}
+.due-pill.soon{background:#FEF3C7;color:#92400E}
+.due-pill.late{background:#DC2626;color:#fff}
+.due-pill.paid{background:var(--income-bg);color:var(--income)}
