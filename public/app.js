@@ -122,8 +122,10 @@ $("login-form").addEventListener("submit", async (ev) => {
     showApp(); switchTab(localStorage.getItem("oz_tab") || "tx");
   } catch (e) { loginError(e.message); $("password").select(); }
 });
-$("logout").addEventListener("click", async () => {
+$("logout").addEventListener("click", () => openSheet("logout-sheet"));
+$("logout-confirm").addEventListener("click", async () => {
   try { await api("/logout", { method: "POST" }); } catch {}
+  closeSheet("logout-sheet");
   state.entries = []; loanState.loans = []; showLogin();
 });
 
@@ -136,12 +138,23 @@ function switchTab(tab) {
   $("tab-loans").classList.toggle("hidden", tab !== "loans");
   $("page-title").textContent = tab === "tx" ? "Гүйлгээ" : "Зээл";
   $("fab").setAttribute("aria-label", tab === "tx" ? "Шинэ гүйлгээ нэмэх" : "Шинэ зээл нэмэх");
+  $("fab-text").textContent = tab === "tx" ? "Гүйлгээ" : "Зээл нэмэх";
+  $("fab").classList.remove("away");
   localStorage.setItem("oz_tab", tab);
   window.scrollTo(0, 0);
   if (tab === "loans") loadLoans(); else load();
 }
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
 $("fab").addEventListener("click", () => (currentTab === "tx" ? openEntrySheet(null) : openLoanSheet(null)));
+// Доош гүйлгэхэд FAB нуугдаж, дээш гүйлгэхэд гарна
+let lastY = window.scrollY;
+window.addEventListener("scroll", () => {
+  const y = window.scrollY, dy = y - lastY;
+  if (Math.abs(dy) < 8) return;
+  const atBottom = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
+  $("fab").classList.toggle("away", dy > 0 && y > 80 && !atBottom);
+  lastY = y;
+}, { passive: true });
 
 // ================= Гүйлгээ =================
 function setMonth(m) {
@@ -219,6 +232,7 @@ function renderChips() {
   const type = state.type;
   const list = [...CATS[type], ...customCats(type).filter((c) => !CATS[type].includes(c))];
   if (state.category && state.category !== "__new__" && !list.includes(state.category)) list.push(state.category);
+  $("f-chips").className = "chips " + type;
   $("f-chips").innerHTML = list.map((c) => `<button type="button" class="chip" role="radio" aria-checked="${c === state.category}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")
     + `<button type="button" class="chip add" role="radio" aria-checked="${state.category === "__new__"}" data-cat="__new__">+ Өөр</button>`;
   $("f-custom").classList.toggle("hidden", state.category !== "__new__");
@@ -292,6 +306,7 @@ async function loadLoans() {
 function renderLoans(sum) {
   loanState.summary = sum;
   $("l-remaining").textContent = fmt(sum.totalRemaining);
+  $("l-remaining").classList.toggle("is-overdue", sum.overdueCount > 0);
   $("l-due-label").textContent = `${Number(today().slice(5, 7))}-р сард төлөх`;
   $("l-due").textContent = fmt(sum.dueThisMonth);
   $("l-active").textContent = String(sum.activeCount);
@@ -319,7 +334,7 @@ function renderLoans(sum) {
       <p class="loan-next">${c.fullyPaid ? "Бүрэн төлөгдсөн" : `Дараагийн төлөлт: <b>${fmtDate(c.nextDueDate)} · ${fmt(c.nextDueAmount)}</b>`}</p>
       <div class="progress-row"><div class="progress"><i data-w="${pct}"></i></div><span class="caption">${c.coveredInstallments}/${l.termMonths} сар</span></div>
       ${c.fullyPaid ? "" : c.overdue
-        ? `<button class="btn primary block" data-pay="${esc(l.id)}" data-amt="${c.overdueAmount}">${fmt(c.overdueAmount)} төлөх</button>`
+        ? `<p class="loan-overdue-amt">Хэтэрсэн дүн: ${fmt(c.overdueAmount)}</p><button class="btn danger-solid block" data-pay="${esc(l.id)}" data-amt="${c.overdueAmount}">Төлбөр бүртгэх</button>`
         : `<button class="btn secondary block" data-pay="${esc(l.id)}">Төлбөр бүртгэх</button>`}
       <div class="loan-tools">
         <button class="btn text more-btn" data-more="${esc(l.id)}" aria-expanded="${open}">Дэлгэрэнгүй ${open ? "▴" : "▾"}</button>

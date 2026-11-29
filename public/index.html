@@ -68,7 +68,7 @@
           <span class="hero-label">Нийт үлдэгдэл өр</span>
           <button id="loan-info" class="icon-btn small" aria-label="Тооцооны тайлбар">ⓘ</button>
         </div>
-        <strong id="l-remaining" class="hero-amt money c-expense">0₮</strong>
+        <strong id="l-remaining" class="hero-amt money l-total">0₮</strong>
         <div class="hero-row">
           <div><span id="l-due-label">Энэ сард төлөх</span><b id="l-due" class="money">0₮</b></div>
           <div><span>Идэвхтэй зээл</span><b id="l-active">0</b></div>
@@ -79,7 +79,7 @@
     </main>
 
     <button id="fab" class="fab" aria-label="Шинэ гүйлгээ нэмэх">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="fab-text">Гүйлгээ</span>
     </button>
 
     <nav class="tabbar" role="tablist">
@@ -190,6 +190,18 @@
       <p>Бүх төлбөрөө <b>үндсэн / хүү</b> гэж хувааж оруулбал «Үндсэн зээлийн үлдэгдэл» мөн харагдана.</p>
       <p><b>Хугацаа хэтэрсэн</b> гэдэг нь өнөөдрөөс өмнөх төлөлтийн огноо өнгөрсөн ч бүрэн төлөгдөөгүй дүн.</p>
       <p><b>Энэ сард төлөх</b> дүнд хугацаа хэтэрсэн дүн орсон.</p>
+    </div>
+  </dialog>
+
+  <!-- ============ Гарах баталгаажуулах ============ -->
+  <dialog id="logout-sheet" class="sheet" aria-labelledby="logout-title">
+    <div class="sheet-body">
+      <h2 id="logout-title">Гарах уу?</h2>
+      <p class="helper">Дахин орохдоо нууц үгээ оруулна.</p>
+      <div class="confirm-actions">
+        <button type="button" class="btn" data-close>Болих</button>
+        <button type="button" id="logout-confirm" class="btn danger-solid">Гарах</button>
+      </div>
     </div>
   </dialog>
 
