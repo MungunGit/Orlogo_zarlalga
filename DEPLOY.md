@@ -5,7 +5,7 @@
 | | Cloudflare (үндсэн) | Netlify (нөөц) |
 |---|---|---|
 | API | `worker/index.mjs` (Worker) | `netlify/functions/api.mjs` |
-| Хадгалалт | Workers KV (`OZ_KV`) | Netlify Blobs (`orlogo-zarlaga`) |
+| Хадгалалт | Durable Object (`OZ_STORE`, SQLite) | Netlify Blobs (`orlogo-zarlaga`) |
 | Static | `public/` (assets binding) | `public/` |
 | Тохиргоо | `wrangler.toml` | `netlify.toml` |
 
@@ -20,9 +20,7 @@ cd orlogo-zarlaga
 npm install
 npx wrangler whoami                       # зөв бүртгэлээр нэвтэрсэн эсэх
 
-# 1) KV namespace үүсгээд id-г wrangler.toml-д тавих
-npx wrangler kv namespace create OZ_KV    # гаралтаас id = "xxxxxxxx..." -г хуулна
-sed -i 's/REPLACE_WITH_KV_NAMESPACE_ID/<ЭНД_KV_ID>/' wrangler.toml
+# 1) Хадгалалт: Durable Object (wrangler.toml-д бэлэн, тусад нь үүсгэх шаардлагагүй)
 
 # 2) Нууц утгуудыг repo-гоос ГАДУУР түр файлд бичээд deploy-той хамт илгээх
 umask 077
@@ -38,8 +36,9 @@ rm -f /tmp/oz-secrets.json
 
 Анхаар:
 - Бүртгэлд workers.dev subdomain байхгүй бол эхний deploy үед wrangler үүсгэхийг асууна.
-- KV нь eventually consistent (өөр байршлаас харахад ~60 сек хүртэл хоцорч болно). Нэг хэрэглэгчийн
-  хувьд ихэнхдээ мэдэгдэхгүй. Үнэгүй план: өдөрт 100,000 уншилт, 1,000 бичилт.
+- Өгөгдөл нэг SQLite Durable Object-д хадгалагдана (Free план дэмжинэ). Workers KV-г ашиглахгүй:
+  KV eventually consistent тул уншаад-бичих (жишээ нь устгасны дараа шууд нэмэх) үед хуучин
+  өгөгдөл буцаж ирж болдог байсан.
 
 Локал тест: `npm run dev -- --var APP_PASSWORD:test --var SESSION_SECRET:$(openssl rand -hex 32)` → http://localhost:8787
 

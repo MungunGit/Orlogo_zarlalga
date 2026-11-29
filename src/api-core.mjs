@@ -6,7 +6,7 @@ import { isValidDate, validateLoan, validatePayment, computeLoan, summarizeLoans
 const COOKIE = "oz_session";
 const SESSION_TTL = 7 * 24 * 3600; // "Сануулах" сонгоогүй: browser session cookie, сервер 7 хоногоор хязгаарлана
 const REMEMBER_TTL = 30 * 24 * 3600; // "Энэ төхөөрөмж дээр сануулах": 30 хоног
-const UNDO_TTL_MS = 60 * 60 * 1000; // устгасан зүйлийг 1 цагийн дотор сэргээж болно (UI 5 сек харуулна)
+export const UNDO_TTL_MS = 60 * 60 * 1000; // устгасан зүйлийг 1 цагийн дотор сэргээж болно (UI 5 сек харуулна)
 const TYPES = ["income", "expense"];
 const MAX_AMOUNT = 1e13;
 
@@ -208,6 +208,9 @@ export async function handleApi(req, { storage, getEnv }) {
     if (path === "/logout" && method === "POST") {
       return json({ ok: true }, 200, { "set-cookie": cookieHeader("", 0) });
     }
+
+    // Нэвтэрсэн эсэхийг 200-аар буцаана (апп ачааллахад browser console-д 401 алдаа гаргахгүй)
+    if (path === "/session" && method === "GET") return json({ authed: await isAuthed(req) });
 
     // --- Доорх бүх зам нэвтрэлт шаардана ---
     if (!(await isAuthed(req))) return json({ error: "Нэвтрээгүй байна" }, 401);

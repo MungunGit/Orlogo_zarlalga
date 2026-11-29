@@ -34,17 +34,51 @@ const ICON = {
 };
 
 async function api(path, opts = {}) {
-  const res = await fetch("/api" + path, {
-    method: opts.method || "GET",
-    headers: opts.body ? { "content-type": "application/json" } : {},
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-    credentials: "same-origin",
-  });
+  let res;
+  try {
+    res = await fetch("/api" + path, {
+      method: opts.method || "GET",
+      headers: opts.body ? { "content-type": "application/json" } : {},
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new Error("Сүлжээний алдаа. Интернэтээ шалгаад дахин оролдоно уу.");
+  }
   let data = {};
   try { data = await res.json(); } catch {}
-  if (res.status === 401 && path !== "/login") { showLogin(); throw new Error(data.error || "Нэвтрээгүй байна"); }
-  if (!res.ok) throw new Error(data.error || "Алдаа гарлаа");
+  if (res.status === 401 && path !== "/login") {
+    sessionExpired();
+    throw new Error("Нэвтрэх хугацаа дууссан");
+  }
+  if (!res.ok) throw new Error(data.error || "Алдаа гарлаа. Дахин оролдоно уу.");
   return data;
+}
+
+// Сесс дууссан/устсан: нээлттэй sheet-үүдийг хааж, нэвтрэх хуудас руу зөөлөн буцна
+function sessionExpired() {
+  const wasIn = !$("app-view").classList.contains("hidden");
+  document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+  hideToast();
+  showLogin();
+  if (wasIn) $("login-note").textContent = "Нэвтрэх хугацаа дууссан. Дахин нэвтэрнэ үү.";
+}
+
+// Давхар дарахаас хамгаалах: хүсэлт дуусах хүртэл товчийг идэвхгүй болгоно
+function guarded(fn) {
+  return async function (ev) {
+    if (ev && ev.type === "submit") ev.preventDefault();
+    const host = ev.currentTarget;
+    if (host.dataset.busy === "1") return;
+    host.dataset.busy = "1";
+    const btn = host.tagName === "FORM" ? host.querySelector("[type=submit]") : host;
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    const slow = setTimeout(() => { btn.textContent = "Түр хүлээнэ үү…"; }, 400);
+    try { await fn.call(this, ev); }
+    finally { clearTimeout(slow); btn.textContent = label; btn.disabled = false; btn.removeAttribute("aria-busy"); host.dataset.busy = "0"; }
+  };
 }
 
 // Toast (+ undo)
@@ -52,7 +86,7 @@ function toast(msg, action) {
   const t = $("toast"), btn = $("toast-action");
   $("toast-text").textContent = msg;
   btn.classList.toggle("hidden", !action);
-  btn.onclick = action ? async () => { hideToast(); await action(); } : null;
+  btn.onclick = action ? async () => { btn.onclick = null; hideToast(); await action(); } : null;
   t.classList.remove("hidden");
   $("fab").classList.add("toast-hide"); // toast FAB-ийн байрлалд гарна, давхцахгүй
   clearTimeout(toast._t);
@@ -107,7 +141,10 @@ document.querySelectorAll("dialog").forEach((d) => {
 
 // Мөнгөн дүнгийн талбар: шууд мянгатын тусгаарлагч
 function moneyInput(el) {
-  el.addEventListener("input", () => { const n = parseAmount(el.value); el.value = isNaN(n) ? "" : fmtNum(n); });
+  el.addEventListener("input", () => {
+    const digits = String(el.value).replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "").slice(0, 13); // ₮ бүхэл, 13 оронгоос ихгүй
+    el.value = digits ? fmtNum(Number(digits)) : "";
+  });
 }
 document.querySelectorAll("input[data-money], #f-amount").forEach(moneyInput);
 
@@ -135,7 +172,7 @@ function loginError(msg) {
   $("password").classList.toggle("invalid", !!msg);
   $("password").setAttribute("aria-invalid", msg ? "true" : "false");
 }
-$("password").addEventListener("input", () => loginError(""));
+$("password").addEventListener("input", () => { loginError(""); $("login-note").textContent = ""; });
 $("pw-toggle").addEventListener("click", () => {
   const show = $("password").type === "password";
   $("password").type = show ? "text" : "password";
@@ -145,21 +182,21 @@ $("pw-toggle").addEventListener("click", () => {
   document.querySelector(".i-eye-off").classList.toggle("hidden", !show);
   $("password").focus();
 });
-$("login-form").addEventListener("submit", async (ev) => {
+$("login-form").addEventListener("submit", guarded(async (ev) => {
   ev.preventDefault();
   if (!$("password").value) return loginError("Нууц үгээ оруулна уу");
   try {
     await api("/login", { method: "POST", body: { password: $("password").value, remember: $("remember").checked } });
-    $("password").value = ""; loginError("");
+    $("password").value = ""; loginError(""); $("login-note").textContent = "";
     showApp(); switchTab(localStorage.getItem("oz_tab") || "tx");
   } catch (e) { loginError(e.message); $("password").select(); }
-});
+}));
 $("logout").addEventListener("click", () => openSheet("logout-sheet"));
-$("logout-confirm").addEventListener("click", async () => {
+$("logout-confirm").addEventListener("click", guarded(async () => {
   try { await api("/logout", { method: "POST" }); } catch {}
   closeSheet("logout-sheet");
   state.entries = []; loanState.loans = []; showLogin();
-});
+}));
 
 // ================= Табууд =================
 let currentTab = "tx";
@@ -204,11 +241,14 @@ $("prev-month").addEventListener("click", () => shiftMonth(-1));
 $("next-month").addEventListener("click", () => shiftMonth(1));
 $("month-label").addEventListener("click", () => setMonth(today().slice(0, 7)));
 
+let loadSeq = 0, loanSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   if (!state.month) state.month = today().slice(0, 7);
   $("month-label").textContent = monthLabel(state.month);
   try {
     const data = await api(`/entries?month=${state.month}`);
+    if (seq !== loadSeq) return; // хуучин хариу (сар хурдан солигдсон) — хаяна
     state.entries = data.entries;
     render(data.summary);
   } catch (e) { toast(e.message); }
@@ -300,7 +340,7 @@ function openEntrySheet(entry) {
   openSheet("entry-sheet");
 }
 
-$("entry-form").addEventListener("submit", async (ev) => {
+$("entry-form").addEventListener("submit", guarded(async (ev) => {
   ev.preventDefault();
   const category = state.category === "__new__" ? $("f-custom").value.trim() : state.category;
   const body = { type: state.type, date: $("f-date").value, amount: parseAmount($("f-amount").value), category, description: $("f-desc").value.trim() };
@@ -316,18 +356,20 @@ $("entry-form").addEventListener("submit", async (ev) => {
     const m = body.date.slice(0, 7);
     if (m !== state.month) setMonth(m); else load();
   } catch (e) { $("entry-error").textContent = e.message; }
-});
-$("entry-delete").addEventListener("click", async () => {
+}));
+$("entry-delete").addEventListener("click", guarded(async () => {
   try {
     const r = await api(`/entries/${encodeURIComponent(state.editing.id)}`, { method: "DELETE" });
     closeSheet("entry-sheet"); load(); undoToast(r.undoToken, load);
   } catch (e) { $("entry-error").textContent = e.message; }
-});
+}));
 
 // ================= Зээл =================
 async function loadLoans() {
+  const seq = ++loanSeq;
   try {
     const data = await api(`/loans?today=${today()}`);
+    if (seq !== loanSeq) return;
     loanState.loans = data.loans;
     renderLoans(data.summary);
   } catch (e) { toast(e.message); }
@@ -453,7 +495,7 @@ function openLoanSheet(loan) {
   openSheet("loan-sheet");
 }
 
-$("loan-form").addEventListener("submit", async (ev) => {
+$("loan-form").addEventListener("submit", guarded(async (ev) => {
   ev.preventDefault();
   const body = {
     lender: $("ln-lender").value.trim(),
@@ -472,13 +514,13 @@ $("loan-form").addEventListener("submit", async (ev) => {
     toast(loanState.editing ? "Хадгаллаа" : "Зээл нэмлээ");
     loadLoans();
   } catch (e) { $("loan-error").textContent = e.message; }
-});
-$("loan-delete").addEventListener("click", async () => {
+}));
+$("loan-delete").addEventListener("click", guarded(async () => {
   try {
     const r = await api(`/loans/${loanState.editing.id}`, { method: "DELETE" });
     closeSheet("loan-sheet"); loadLoans(); undoToast(r.undoToken, loadLoans);
   } catch (e) { $("loan-error").textContent = e.message; }
-});
+}));
 
 // --- Төлбөр бүртгэх ---
 function openPaySheet(loan, amount) {
@@ -509,7 +551,7 @@ $("pm-interest").addEventListener("input", () => {
   const a = parseAmount($("pm-amount").value), i = parseAmount($("pm-interest").value);
   if (a > 0 && i >= 0 && i <= a) $("pm-principal").value = fmtNum(a - i);
 });
-$("pay-form").addEventListener("submit", async (ev) => {
+$("pay-form").addEventListener("submit", guarded(async (ev) => {
   ev.preventDefault();
   const split = $("pm-split").checked;
   const body = {
@@ -526,7 +568,7 @@ $("pay-form").addEventListener("submit", async (ev) => {
     toast(body.addExpense ? "Бүртгэж, зарлагад нэмлээ" : "Төлбөр бүртгэлээ");
     loadLoans();
   } catch (e) { $("pay-error").textContent = e.message; }
-});
+}));
 
 // --- Төлбөрийн дэлгэрэнгүй + устгах ---
 function openPayView(loan, p) {
@@ -540,13 +582,13 @@ function openPayView(loan, p) {
     ${p.note ? `<div class="full"><dt>Тэмдэглэл</dt><dd>${esc(p.note)}</dd></div>` : ""}`;
   openSheet("pmview-sheet");
 }
-$("pmview-delete").addEventListener("click", async () => {
+$("pmview-delete").addEventListener("click", guarded(async () => {
   const { loan, p } = loanState.viewPay;
   try {
     const r = await api(`/loans/${loan.id}/payments/${p.id}`, { method: "DELETE" });
     closeSheet("pmview-sheet"); loadLoans(); undoToast(r.undoToken, loadLoans);
   } catch (e) { toast(e.message); }
-});
+}));
 
 // ================= Эхлэл =================
 (async () => {
@@ -554,6 +596,8 @@ $("pmview-delete").addEventListener("click", async () => {
   localStorage.removeItem("oz_month");
   state.month = sessionStorage.getItem("oz_month") || today().slice(0, 7);
   $("month-label").textContent = monthLabel(state.month);
-  try { await api("/me"); showApp(); switchTab(localStorage.getItem("oz_tab") || "tx"); }
-  catch { showLogin(); }
+  let authed = false;
+  try { authed = (await api("/session")).authed === true; } catch {}
+  if (authed) { showApp(); switchTab(localStorage.getItem("oz_tab") || "tx"); }
+  else showLogin();
 })();

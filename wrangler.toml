@@ -11,7 +11,11 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
-# `npx wrangler kv namespace create OZ_KV` командын гаргасан id-г энд тавина
-[[kv_namespaces]]
-binding = "OZ_KV"
-id = "3006f8585ea24b0b84c3aeb4b97cb08e"
+# Бүх өгөгдөл нэг Durable Object (SQLite) дотор — хүчтэй тууштай, Free багцад ажиллана.
+[[durable_objects.bindings]]
+name = "OZ_STORE"
+class_name = "OzStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OzStore"]

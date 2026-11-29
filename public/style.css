@@ -184,6 +184,7 @@ html.sheet-open,html.sheet-open body{overflow:hidden}
 .chips.income .chip[aria-checked=true]{background:var(--income);border-color:var(--income)}
 .chips.expense .chip.add{color:var(--expense)}.chips.income .chip.add{color:var(--income)}
 .chip.add{color:var(--primary);border-style:dashed}
+.chips .chip.add[aria-checked=true]{color:#fff;border-style:solid}
 #f-custom{margin-top:8px}
 
 /* Date field: харагдах текст + далд native picker */
@@ -198,3 +199,10 @@ html.sheet-open,html.sheet-open body{overflow:hidden}
 dialog .toast{display:none}
 #ln-payment-help{margin:-4px 0 16px}
 #ln-payment-help .btn.text{min-height:32px;padding:0 4px;color:var(--primary);font-size:14px}
+.login-note{font-size:14px;color:#92400E;background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;padding:8px 12px;margin:-12px 0 16px}
+.login-note:empty{display:none}
+button[disabled]{opacity:.7;cursor:default}
+.chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.loan-head h3,.kv b,.bd-row>span{overflow-wrap:anywhere;min-width:0}
+.bd-row{grid-template-columns:minmax(0,1fr) auto}

@@ -1,6 +1,6 @@
 # Орлого, зарлага
 
-Орлого, зарлагын энгийн бүртгэлийн вэб апп. Cloudflare Worker + Workers KV (үндсэн), эсвэл Netlify Functions + Blobs.
+Орлого, зарлагын энгийн бүртгэлийн вэб апп. Cloudflare Worker + Durable Object хадгалалт (үндсэн), эсвэл Netlify Functions + Blobs.
 
 ## Боломжууд
 - Бичлэг нэмэх / засах / устгах: огноо, төрөл (Орлого/Зарлага), ангилал (бэлэн жагсаалт + өөрийн), дүн (₮), тайлбар
@@ -20,8 +20,8 @@
 public/                    index.html, app.js, style.css, _headers (build шаардлагагүй)
 src/api-core.mjs           /api/* цөм логик (login, entries, loans, undo) — Web Crypto, storage adapter
 src/loans.mjs              зээлийн тооцоо (үлдэгдэл, хуваарь, хэтэрсэн дүн, annuity)
-worker/index.mjs           Cloudflare Worker (KV adapter + static assets)
-wrangler.toml              Cloudflare тохиргоо (KV id-г deploy үед тавина)
+worker/index.mjs           Cloudflare Worker (Durable Object хадгалалт + static assets)
+wrangler.toml              Cloudflare тохиргоо (Durable Object binding)
 netlify/functions/api.mjs  Netlify Function wrapper (Blobs adapter)
 netlify.toml               Netlify build/publish/functions тохиргоо
 ```
