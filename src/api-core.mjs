@@ -333,6 +333,8 @@ export async function handleApi(req, { storage, getEnv }) {
         if (errors.length) return json({ error: errors.join(", ") }, 400);
         // app талбаргүй (хуучин) хүсэлт ирвэл одоогийн бүлгийг хадгална
         if (body.app === undefined) upd.app = loan.app || "";
+        // schedule талбаргүй хүсэлт: хугацаа таарч байвал одоогийн хуваарийг хадгална
+        if (body.schedule === undefined) upd.schedule = Array.isArray(loan.schedule) && loan.schedule.length === upd.termMonths ? loan.schedule : null;
         list[idx] = { ...loan, ...upd, updatedAt: now };
         await writeLoans(list);
         return json({ loan: list[idx] });

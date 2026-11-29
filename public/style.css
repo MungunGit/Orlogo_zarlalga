@@ -223,3 +223,19 @@ button[disabled]{opacity:.7;cursor:default}
 .app-chips{margin-top:8px}
 .chip.small{min-height:36px;padding:0 12px;font-size:14px}
 .chip[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+
+/* ===== Төлөлт бүрийн хуваарь ===== */
+#loan-sheet label.check{margin:4px 0}
+.sched{display:flex;flex-direction:column;gap:8px;margin:4px 0 0}
+.sched-row{display:grid;grid-template-columns:1fr 46%;align-items:center;gap:8px}
+.sched-row label{font-size:14px;color:var(--muted)}
+.sched-row input{text-align:right}
+.kv .sched-list ol{list-style:none;margin:6px 0 0;padding:0}
+.kv .sched-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+.kv .sched-list li:first-child{border-top:0}
+.kv .sched-list li i{font-style:normal;color:var(--muted);min-width:20px}
+.kv .sched-list li .d{color:var(--muted);font-size:14px}
+.kv .sched-list li b{margin-left:auto;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.kv .sched-list li em{font-style:normal;font-size:12px;font-weight:600;color:var(--muted)}
+.kv .sched-list li em.ok{color:var(--income)}.kv .sched-list li em.bad{color:var(--danger)}
+#ln-sched-help{margin:0 0 8px;font-weight:600;color:var(--text)}

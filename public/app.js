@@ -7,7 +7,7 @@ const CATS = {
 const TYPE_LABEL = { income: "Орлого", expense: "Зарлага" };
 const $ = (id) => document.getElementById(id);
 const state = { month: "", entries: [], editing: null, type: "expense", category: "" };
-const loanState = { loans: [], editing: null, payLoan: null, viewPay: null, open: new Set(), hist: new Set(), autoPay: true, autoDay: true, group: null, listScroll: 0 };
+const loanState = { loans: [], editing: null, payLoan: null, viewPay: null, open: new Set(), hist: new Set(), autoPay: true, autoDay: true, group: null, listScroll: 0, schedVals: [] };
 
 // ================= Туслах функцууд =================
 const pad = (n) => String(n).padStart(2, "0");
@@ -35,6 +35,14 @@ const groupName = (l) => {
   const lender = String(l?.lender || "").trim();
   return lender.split(/\s+[–—-]\s+|\s*\(/)[0].trim() || lender || "Бусад";
 };
+// k-р төлөлтийн огноо (src/loans.mjs dueDate-тэй ижил)
+const loanDueDate = (startDate, paymentDay, k) => {
+  const [y, m] = startDate.split("-").map(Number);
+  const idx = (m - 1) + k, yy = y + Math.floor(idx / 12), mm = (idx % 12) + 1;
+  const dim = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  return `${yy}-${pad(mm)}-${pad(Math.min(paymentDay, dim))}`;
+};
+const SCHED_MAX = 60;
 const groupKey = (name) => name.toLocaleLowerCase("mn").replace(/\s+/g, " ").trim();
 const ICON = {
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -166,7 +174,7 @@ function bindDate(inputId, textId, onChange) {
 }
 const setEntryDate = bindDate("f-date", "f-date-text");
 const setPayDate = bindDate("pm-date", "pm-date-text");
-const setLoanStart = bindDate("ln-start", "ln-start-text", () => { if (loanState.autoDay) $("ln-day").value = Number($("ln-start").value.slice(8, 10)) || ""; });
+const setLoanStart = bindDate("ln-start", "ln-start-text", () => { if (loanState.autoDay) $("ln-day").value = Number($("ln-start").value.slice(8, 10)) || ""; if (typeof renderSched === "function") renderSched(); });
 
 // ================= Нэвтрэх =================
 function showLogin() {
@@ -483,6 +491,18 @@ window.addEventListener("popstate", (ev) => {
 });
 $("loans-back").addEventListener("click", () => closeGroup(false));
 
+function installmentsHtml(l) {
+  const list = l.calc.installments || [];
+  if (!list.length || list.length > 36) return "";
+  const t = today();
+  return `<div class="full sched-list"><span>Төлөлтийн хуваарь</span><ol>${list.map((x) => {
+    const st = x.paid >= x.amount ? `<em class="ok">Төлсөн</em>`
+      : x.date < t ? `<em class="bad">Хэтэрсэн${x.paid ? ` · ${fmt(x.amount - x.paid)} дутуу` : ""}</em>`
+      : x.paid ? `<em>${fmt(x.paid)} төлсөн</em>` : "";
+    return `<li><i>${x.index}.</i><span class="d">${fmtDate(x.date)}</span><b>${fmt(x.amount)}</b>${st}</li>`;
+  }).join("")}</ol></div>`;
+}
+
 function loanCardHtml(l) {
     const c = l.calc;
     const pct = c.scheduledTotal ? Math.min(100, Math.round((c.paidTotal / c.scheduledTotal) * 100)) : 0;
@@ -512,13 +532,14 @@ function loanCardHtml(l) {
       <div class="kv ${open ? "" : "hidden"}">
         <div><span>Зээлийн дүн</span><b>${fmt(l.principal)}</b></div>
         <div><span>Сарын хүү</span><b>${fmtRate(l.monthlyRate)}%</b></div>
-        <div><span>Сарын төлбөр</span><b>${fmt(l.monthlyPayment)}</b></div>
+        <div><span>${c.customSchedule ? "Төлөлтийн дүн" : "Сарын төлбөр"}</span><b>${c.customSchedule ? "Төлөлт бүр өөр" : fmt(l.monthlyPayment)}</b></div>
         <div><span>Төлөх өдөр</span><b>Сар бүрийн ${l.paymentDay}</b></div>
         <div><span>Төлсөн</span><b>${fmt(c.paidTotal)}</b></div>
         <div><span>Нийт төлөх (хуваарь)</span><b>${fmt(c.scheduledTotal)}</b></div>
         <div><span>Эхэлсэн</span><b>${fmtDate(l.startDate)}</b></div>
         <div><span>Дуусах</span><b>${fmtDate(c.endDate)}</b></div>
         ${c.principalRemaining != null ? `<div><span>Үндсэн зээлийн үлдэгдэл</span><b>${fmt(c.principalRemaining)}</b></div><div><span>Төлсөн хүү</span><b>${fmt(c.interestPaid)}</b></div>` : ""}
+        ${installmentsHtml(l)}
         ${l.note ? `<div class="full"><span>Тэмдэглэл</span><b>${esc(l.note)}</b></div>` : ""}
       </div>
       <div class="payments ${hist ? "" : "hidden"}">${pays || `<p class="empty">Төлбөр бүртгээгүй</p>`}</div>
@@ -560,7 +581,40 @@ function updateLoanAuto() {
 }
 ["ln-principal", "ln-rate", "ln-term"].forEach((id) => $(id).addEventListener("input", updateLoanAuto));
 $("ln-payment").addEventListener("input", () => { loanState.autoPay = false; updateLoanAuto(); });
-$("ln-day").addEventListener("input", () => { loanState.autoDay = false; });
+$("ln-day").addEventListener("input", () => { loanState.autoDay = false; renderSched(); });
+
+// --- Төлөлт бүр өөр дүнтэй (хуваарь) ---
+function readSchedInputs() {
+  $("ln-sched").querySelectorAll("input[data-k]").forEach((el) => { loanState.schedVals[Number(el.dataset.k)] = el.value; });
+}
+function schedTotal() {
+  let sum = 0, missing = 0;
+  $("ln-sched").querySelectorAll("input[data-k]").forEach((el) => { const v = parseAmount(el.value); v > 0 ? (sum += v) : missing++; });
+  return { sum, missing };
+}
+function updateSchedHelp() {
+  const { sum, missing } = schedTotal();
+  $("ln-sched-help").textContent = missing ? `${missing} төлөлтийн дүн хоосон байна` : `Нийт төлөх: ${fmt(sum)}`;
+}
+function renderSched() {
+  const on = $("ln-sched-on").checked;
+  readSchedInputs();
+  const box = $("ln-sched"), help = $("ln-sched-help");
+  box.classList.toggle("hidden", !on); help.classList.toggle("hidden", !on);
+  if (!on) { box.innerHTML = ""; return; }
+  const n = parseAmount($("ln-term").value), start = $("ln-start").value, day = parseAmount($("ln-day").value);
+  if (!(n >= 1)) { box.innerHTML = ""; help.textContent = "Эхлээд хугацааг (сар) оруулна уу."; return; }
+  if (n > SCHED_MAX) { box.innerHTML = ""; help.textContent = `${SCHED_MAX}-аас олон төлөлттэй бол төлөлт бүрийн дүнг оруулах боломжгүй.`; return; }
+  const mp = $("ln-payment").value;
+  const okDate = /^\d{4}-\d{2}-\d{2}$/.test(start) && day >= 1 && day <= 31;
+  box.innerHTML = Array.from({ length: n }, (_, k) => `
+    <div class="sched-row"><label for="ln-s-${k}">${k + 1}-р төлөлт${okDate ? ` · ${fmtDate(loanDueDate(start, day, k + 1))}` : ""}</label>
+      <input type="text" id="ln-s-${k}" data-k="${k}" inputmode="numeric" class="money" autocomplete="off" value="${esc(loanState.schedVals[k] ?? mp)}"></div>`).join("");
+  box.querySelectorAll("input[data-k]").forEach((el) => { moneyInput(el); el.addEventListener("input", updateSchedHelp); });
+  updateSchedHelp();
+}
+$("ln-sched-on").addEventListener("change", renderSched);
+$("ln-term").addEventListener("input", renderSched);
 
 function renderAppChips() {
   const cur = groupKey($("ln-app").value || "");
@@ -594,9 +648,14 @@ function openLoanSheet(loan, appName) {
   $("ln-note").value = loan?.note || "";
   loanState.autoPay = !loan;   // засах үед хадгалсан төлбөрийг өөрчлөхгүй
   loanState.autoDay = !loan;
+  const hasSched = Array.isArray(loan?.schedule) && loan.schedule.length === loan.termMonths;
+  loanState.schedVals = hasSched ? loan.schedule.map(fmtNum) : [];
+  $("ln-sched").innerHTML = "";
+  $("ln-sched-on").checked = hasSched;
   setLoanStart(loan?.startDate || t);
   $("ln-day").value = loan?.paymentDay || Number(t.slice(8, 10));
   updateLoanAuto();
+  renderSched();
   openSheet("loan-sheet");
 }
 
@@ -612,7 +671,14 @@ $("loan-form").addEventListener("submit", guarded(async (ev) => {
     monthlyPayment: parseAmount($("ln-payment").value),
     paymentDay: parseAmount($("ln-day").value),
     note: $("ln-note").value.trim(),
+    schedule: null,
   };
+  if ($("ln-sched-on").checked) {
+    const els = [...$("ln-sched").querySelectorAll("input[data-k]")];
+    if (!els.length) { $("loan-error").textContent = $("ln-sched-help").textContent || "Төлөлт бүрийн дүнг оруулна уу"; return; }
+    body.schedule = els.map((el) => parseAmount(el.value));
+    if (body.schedule.some((v) => !(v > 0))) { $("loan-error").textContent = "Төлөлт бүрийн дүнг оруулна уу"; return; }
+  }
   try {
     if (loanState.editing) await api(`/loans/${loanState.editing.id}`, { method: "PUT", body });
     else await api("/loans", { method: "POST", body });

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#F3F4F6">
   <title>Орлого, зарлага</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/style.css?v=3">
+  <link rel="stylesheet" href="/style.css?v=5">
 </head>
 <body>
   <!-- ============ Нэвтрэх ============ -->
@@ -144,6 +144,9 @@
           <div class="field"><label for="ln-day">Төлөх өдөр</label><input type="text" id="ln-day" inputmode="decimal" autocomplete="off"></div>
         </div>
         <p id="ln-payment-help" class="helper"></p>
+        <label class="check"><input type="checkbox" id="ln-sched-on"> <span>Төлөлт бүр өөр дүнтэй</span></label>
+        <div id="ln-sched" class="sched hidden"></div>
+        <p id="ln-sched-help" class="helper hidden"></p>
         <div class="field"><label for="ln-note">Тэмдэглэл</label><input type="text" id="ln-note" maxlength="500" placeholder="Заавал биш"></div>
         <p id="loan-error" class="field-error" role="alert"></p>
         <button type="button" id="loan-delete" class="btn text danger hidden">Зээл устгах</button>
@@ -210,6 +213,6 @@
   </dialog>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"><span id="toast-text"></span><button type="button" id="toast-action" class="hidden">Буцаах</button></div>
-  <script src="/app.js?v=3"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

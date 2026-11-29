@@ -44,6 +44,17 @@ export function validateLoan(body) {
   const rawApp = body?.app;
   const app = typeof rawApp === "string" ? rawApp.trim().replace(/\s+/g, " ").slice(0, APP_MAX) : "";
   if (rawApp !== undefined && rawApp !== null && typeof rawApp !== "string") errors.push("Апп / байгууллагын нэр буруу");
+  // Төлөлт бүрийн дүн (заавал биш): хугацааны сар бүрт нэг бүхэл тоо
+  let schedule = null;
+  const rawS = body?.schedule;
+  if (rawS !== undefined && rawS !== null && !(Array.isArray(rawS) && rawS.length === 0)) {
+    if (!Array.isArray(rawS)) errors.push("Төлөлтийн хуваарь буруу");
+    else {
+      schedule = rawS.map(Number);
+      if (!schedule.every(isPosInt)) errors.push("Төлөлт бүрийн дүн эерэг бүхэл тоо байх ёстой");
+      else if (schedule.length !== termMonths) errors.push(`Төлөлтийн хуваарь ${Number.isInteger(termMonths) ? termMonths : "?"} дүнтэй байх ёстой`);
+    }
+  }
   if (!lender) errors.push("ББСБ-ийн нэр оруулна уу");
   if (!isPosInt(principal)) errors.push("Зээлийн дүн эерэг бүхэл тоо байх ёстой");
   if (!Number.isFinite(monthlyRate) || monthlyRate < 0 || monthlyRate > 100) errors.push("Сарын хүү 0–100% хооронд байх ёстой");
@@ -51,7 +62,7 @@ export function validateLoan(body) {
   if (!Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600) errors.push("Хугацаа 1–600 сар байх ёстой");
   if (!isPosInt(monthlyPayment)) errors.push("Сарын төлбөр эерэг бүхэл тоо байх ёстой");
   if (!Number.isInteger(paymentDay) || paymentDay < 1 || paymentDay > 31) errors.push("Төлөх өдөр 1–31 байх ёстой");
-  return { errors, loan: { app, lender, principal, monthlyRate, startDate, termMonths, monthlyPayment, paymentDay, note } };
+  return { errors, loan: { app, lender, principal, monthlyRate, startDate, termMonths, monthlyPayment, paymentDay, note, schedule } };
 }
 
 export function validatePayment(body) {
@@ -104,7 +115,10 @@ export function computeLoan(loan, today) {
   const payments = loan.payments || [];
   const mp = loan.monthlyPayment;
   const n = loan.termMonths;
-  const scheduledTotal = mp * n;
+  // Төлөлт бүрийн дүн: хуваарь байвал түүнийг, эс бөгөөс тэнцүү (сарын төлбөр)
+  const amounts = Array.isArray(loan.schedule) && loan.schedule.length === n ? loan.schedule : Array(n).fill(mp);
+  const cum = [0]; for (let k = 0; k < n; k++) cum.push(cum[k] + amounts[k]);
+  const scheduledTotal = cum[n];
   const paidTotal = payments.reduce((s, p) => s + p.amount, 0);
   const remaining = Math.max(0, scheduledTotal - paidTotal);
   const split = payments.filter((p) => p.principal !== null && p.principal !== undefined);
@@ -115,22 +129,29 @@ export function computeLoan(loan, today) {
 
   // Төлөлтүүдийн тоо (төлсөн дүнгээр хамрагдсан)
   const countDueBy = (date) => { let c = 0; for (let k = 1; k <= n; k++) if (dueDate(loan.startDate, loan.paymentDay, k) <= date) c = k; else break; return c; };
-  const owedBy = (count) => Math.max(0, Math.min(count * mp, scheduledTotal) - paidTotal);
+  const owedBy = (count) => Math.max(0, cum[Math.min(count, n)] - paidTotal);
 
   const fullyPaid = remaining === 0;
   const dueBeforeToday = countDueBy(prevDay(today));
   const overdueAmount = fullyPaid ? 0 : owedBy(dueBeforeToday);
   const dueThisMonth = fullyPaid ? 0 : owedBy(countDueBy(endOfMonth(today))); // хэтэрсэн дүн орсон
-  const coveredInstallments = Math.min(n, Math.floor(paidTotal / mp));
+  let coveredInstallments = 0; while (coveredInstallments < n && cum[coveredInstallments + 1] <= paidTotal) coveredInstallments++;
   const nextIndex = fullyPaid ? null : coveredInstallments + 1;
   const nextDueDate = nextIndex ? dueDate(loan.startDate, loan.paymentDay, nextIndex) : null;
-  const nextDueAmount = nextIndex ? Math.min(mp, remaining, nextIndex * mp - paidTotal) : 0;
+  const nextDueAmount = nextIndex ? Math.min(amounts[nextIndex - 1], remaining, cum[nextIndex] - paidTotal) : 0;
+  // Төлөлт бүрийн жагсаалт (огноо, дүн, хэдэн төгрөг нь төлөгдсөн)
+  const installments = amounts.map((amount, i) => ({
+    index: i + 1, date: dueDate(loan.startDate, loan.paymentDay, i + 1), amount,
+    paid: Math.max(0, Math.min(amount, paidTotal - cum[i])),
+  }));
 
   return {
     scheduledTotal, paidTotal, remaining,
     principalPaid: allSplit ? principalPaid : null,
     interestPaid: allSplit ? interestPaid : null,
     principalRemaining: allSplit ? Math.max(0, loan.principal - principalPaid) : null,
+    customSchedule: Array.isArray(loan.schedule) && loan.schedule.length === n,
+    installments,
     coveredInstallments, nextIndex, nextDueDate, nextDueAmount,
     overdue: overdueAmount > 0, overdueAmount, dueThisMonth, fullyPaid,
     endDate: dueDate(loan.startDate, loan.paymentDay, n),
