@@ -138,19 +138,27 @@ label.check input{width:22px;height:22px;margin:0;accent-color:var(--primary)}
 .payments{margin:12px -16px -16px;border-top:1px solid var(--line)}
 .payments .row{min-height:56px}
 
-/* ===== Bottom sheets ===== */
-dialog.sheet{padding:0;border:0;background:var(--card);color:var(--text);box-shadow:var(--sh-sheet);
-  width:100%;max-width:560px;max-height:92vh;margin:auto auto 0;border-radius:16px 16px 0 0}
-dialog.sheet[open]{display:flex;flex-direction:column}
-dialog.sheet>form{display:flex;flex-direction:column;min-height:0;flex:1}
+/* ===== Bottom sheets (iOS Safari-д найдвартай) =====
+   - Dialog өөрөө scroll хийнэ (nested flex:1/min-height:0 байхгүй — Safari дээр 0 өндөртэй болж байсан)
+   - Байрлал/өндрийг visualViewport-оор (--vvh, --kb) тооцно → гар (keyboard) нээгдэхэд sheet дээр нь гарна
+   - Хадгалах (sheet-foot) position:sticky; bottom:0 — үргэлж харагдана */
+:root{--vvh:100vh;--kb:0px}
+@supports (height:100dvh){:root{--vvh:100dvh}}
+dialog.sheet{position:fixed;inset:auto 0 var(--kb) 0;margin:0 auto;padding:0;border:0;
+  width:100%;max-width:560px;height:auto;max-height:calc(var(--vvh) - 12px);
+  overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  background:var(--card);color:var(--text);box-shadow:var(--sh-sheet);border-radius:16px 16px 0 0}
+dialog.sheet:not([open]){display:none}
+dialog.sheet>form{display:block;margin:0}
 dialog::backdrop{background:rgba(17,24,39,.45)}
-.sheet-head{display:flex;justify-content:space-between;align-items:center;padding:12px 8px 4px 16px;flex:none}
+html.sheet-open,html.sheet-open body{overflow:hidden}
+.sheet-head{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:12px 8px 4px 16px;background:var(--card)}
 .sheet-head h2{font-size:20px;margin:0}
 .sheet-head .icon-btn{font-size:18px;color:var(--muted)}
-.sheet-body{padding:12px 16px 8px;overflow-y:auto;flex:1;min-height:0}
+.sheet-body{padding:12px 16px 8px}
 .sheet-body>.btn.text.danger{display:block;margin:8px auto 4px}
 .sheet>.sheet-body{padding-bottom:calc(16px + var(--safe-b))}
-.sheet-foot{flex:none;padding:12px 16px calc(12px + var(--safe-b));border-top:1px solid var(--line);background:var(--card)}
+.sheet-foot{position:sticky;bottom:0;z-index:2;padding:12px 16px calc(12px + var(--safe-b));border-top:1px solid var(--line);background:var(--card)}
 .prose p{margin:0 0 12px;font-size:16px}
 
 /* Segmented type toggle */

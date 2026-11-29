@@ -67,9 +67,40 @@ function undoToast(token, reload) {
 }
 
 // Sheets
-function openSheet(id) { const d = $(id); if (!d.open) d.showModal(); }
+// iOS Safari: гар нээгдэхэд layout viewport багасдаггүй, зөвхөн visual viewport багасдаг.
+// Иймээс sheet-ийн өндөр (--vvh) болон доод зайг (--kb = гарын өндөр) visualViewport-оос тооцно.
+function syncViewport() {
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : window.innerHeight;
+  const kb = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+  document.documentElement.style.setProperty("--vvh", `${Math.round(h)}px`);
+  document.documentElement.style.setProperty("--kb", `${Math.round(kb)}px`);
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncViewport);
+  window.visualViewport.addEventListener("scroll", syncViewport);
+}
+window.addEventListener("resize", syncViewport);
+syncViewport();
+
+// Sheet нээхэд талбар руу автоматаар focus хийхгүй (iOS дээр гар нээгдэж sheet-ийг далдалж байсан).
+// showModal() нь эхний focus-лох элемент болох «✕» товч руу focus өгнө — гар нээгдэхгүй.
+function openSheet(id) {
+  const d = $(id);
+  syncViewport();
+  if (!d.open) d.showModal();
+  d.scrollTop = 0;
+  document.documentElement.classList.add("sheet-open");
+}
 function closeSheet(id) { const d = $(id); if (d.open) d.close(); }
+// Талбар focus авахад (гар нээгдсэний дараа) тухайн талбарыг sheet дотор харагдуулна
+document.addEventListener("focusin", (ev) => {
+  const d = ev.target.closest && ev.target.closest("dialog.sheet");
+  if (!d || !ev.target.matches("input, textarea, select")) return;
+  setTimeout(() => { syncViewport(); ev.target.scrollIntoView({ block: "nearest" }); }, 300);
+});
 document.querySelectorAll("dialog").forEach((d) => {
+  d.addEventListener("close", () => { if (!document.querySelector("dialog[open]")) document.documentElement.classList.remove("sheet-open"); });
   d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); }); // backdrop дээр дарвал хаана
   d.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => d.close()));
 });
@@ -161,7 +192,7 @@ window.addEventListener("scroll", () => {
 function setMonth(m) {
   state.month = m;
   $("month-label").textContent = monthLabel(m);
-  localStorage.setItem("oz_month", m);
+  sessionStorage.setItem("oz_month", m); // зөвхөн энэ tab-ын хугацаанд; апп нээх бүрт одоогийн сар
   load();
 }
 function shiftMonth(delta) {
@@ -264,12 +295,10 @@ function openEntrySheet(entry) {
   renderChips();
   $("f-amount").value = entry ? fmtNum(entry.amount) : "";
   const t = today();
-  setEntryDate(entry ? entry.date : (t.slice(0, 7) === state.month ? t : (state.month < t.slice(0, 7) ? lastDayOf(state.month) : state.month + "-01")));
+  setEntryDate(entry ? entry.date : t); // шинэ гүйлгээ: үргэлж өнөөдөр
   $("f-desc").value = entry ? entry.description || "" : "";
   openSheet("entry-sheet");
-  if (!entry) $("f-amount").focus();
 }
-const lastDayOf = (m) => { const [y, mm] = m.split("-").map(Number); return `${m}-${pad(new Date(y, mm, 0).getDate())}`; };
 
 $("entry-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -422,7 +451,6 @@ function openLoanSheet(loan) {
   $("ln-day").value = loan?.paymentDay || Number(t.slice(8, 10));
   updateLoanAuto();
   openSheet("loan-sheet");
-  if (!loan) $("ln-lender").focus();
 }
 
 $("loan-form").addEventListener("submit", async (ev) => {
@@ -522,7 +550,9 @@ $("pmview-delete").addEventListener("click", async () => {
 
 // ================= Эхлэл =================
 (async () => {
-  state.month = localStorage.getItem("oz_month") || today().slice(0, 7);
+  // Апп нээх бүрт ОДООГИЙН сараас эхэлнэ (өмнө нь localStorage-д хадгалсан сүүлд үзсэн сар үлдэж байсан)
+  localStorage.removeItem("oz_month");
+  state.month = sessionStorage.getItem("oz_month") || today().slice(0, 7);
   $("month-label").textContent = monthLabel(state.month);
   try { await api("/me"); showApp(); switchTab(localStorage.getItem("oz_tab") || "tx"); }
   catch { showLogin(); }
