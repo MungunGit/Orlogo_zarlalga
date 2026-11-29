@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#F3F4F6">
   <title>Орлого, зарлага</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=3">
 </head>
 <body>
   <!-- ============ Нэвтрэх ============ -->
@@ -76,6 +76,7 @@
         </div>
       </section>
       <p id="l-overdue" class="alert hidden" role="status"></p>
+      <button type="button" id="loans-back" class="btn text back-btn hidden">‹ Бүх зээл</button>
       <div id="loans"></div>
     </main>
 
@@ -131,7 +132,9 @@
     <form id="loan-form" novalidate>
       <div class="sheet-head"><h2 id="loan-title">Зээл нэмэх</h2><button type="button" class="icon-btn" data-close aria-label="Хаах">✕</button></div>
       <div class="sheet-body">
-        <div class="field"><label for="ln-lender">ББСБ-ийн нэр</label><input type="text" id="ln-lender" maxlength="80" autocomplete="off"></div>
+        <div class="field"><label for="ln-app">Апп / Байгууллага</label><input type="text" id="ln-app" maxlength="60" autocomplete="off" list="ln-app-list" placeholder="Ж: Simple app"><datalist id="ln-app-list"></datalist>
+          <div id="ln-app-chips" class="chips app-chips hidden" aria-label="Өмнө оруулсан аппууд"></div></div>
+        <div class="field"><label for="ln-lender">Зээлийн нэр / ББСБ</label><input type="text" id="ln-lender" maxlength="80" autocomplete="off" placeholder="Ж: Боловсрол 500,000₮"></div>
         <div class="grid2">
           <div class="field"><label for="ln-principal">Зээлийн дүн (₮)</label><input type="text" id="ln-principal" inputmode="decimal" data-money class="money" autocomplete="off"></div>
           <div class="field"><label for="ln-rate">Сарын хүү (%)</label><input type="text" id="ln-rate" inputmode="decimal" autocomplete="off" placeholder="3.5"></div>
@@ -207,6 +210,6 @@
   </dialog>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"><span id="toast-text"></span><button type="button" id="toast-action" class="hidden">Буцаах</button></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=3"></script>
 </body>
 </html>

@@ -331,6 +331,8 @@ export async function handleApi(req, { storage, getEnv }) {
         if (!body) return json({ error: "JSON өгөгдөл шаардлагатай" }, 400);
         const { errors, loan: upd } = validateLoan(body);
         if (errors.length) return json({ error: errors.join(", ") }, 400);
+        // app талбаргүй (хуучин) хүсэлт ирвэл одоогийн бүлгийг хадгална
+        if (body.app === undefined) upd.app = loan.app || "";
         list[idx] = { ...loan, ...upd, updatedAt: now };
         await writeLoans(list);
         return json({ loan: list[idx] });
@@ -348,7 +350,7 @@ export async function handleApi(req, { storage, getEnv }) {
         if (errors.length) return json({ error: errors.join(", ") }, 400);
         const full = { id: `pm_${randomUUID()}`, ...payment, expenseId: null, createdAt: now };
         if (body.addExpense !== false) {
-          const desc = `${loan.lender} — зээлийн төлбөр` + (payment.note ? ` (${payment.note})` : "");
+          const desc = `${loan.app ? loan.app + " · " : ""}${loan.lender} — зээлийн төлбөр` + (payment.note ? ` (${payment.note})` : "");
           const entry = await addEntry({ date: payment.date, type: "expense", category: LOAN_EXPENSE_CATEGORY, amount: payment.amount, description: desc.slice(0, 500) });
           full.expenseId = entry.id;
         }

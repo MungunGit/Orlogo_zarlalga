@@ -206,3 +206,20 @@ button[disabled]{opacity:.7;cursor:default}
 .row .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .loan-head h3,.kv b,.bd-row>span{overflow-wrap:anywhere;min-width:0}
 .bd-row{grid-template-columns:minmax(0,1fr) auto}
+
+/* ===== Зээлийн бүлэг (апп) ===== */
+.section-title{font-size:14px;font-weight:600;color:var(--muted);margin:4px 4px 8px}
+.loan-group{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.loan-group:active{background:var(--bg)}
+.loan-group.overdue,.group-head.overdue{border-color:#FECACA}
+.loan-group .loan-next,.group-head .loan-next{margin:0}
+.loan-group .loan-overdue-amt,.group-head .loan-overdue-amt{margin:4px 0 0}
+.lg-head{display:flex;align-items:center;gap:8px}
+.lg-head h3{margin:0;font-size:17px;font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lg-head .chev{font-size:28px;line-height:1;color:var(--muted);margin-right:-4px}
+.group-head{background:#EFF6FF;border-color:#BFDBFE}
+.back-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 8px;margin:0 0 8px -8px;border:0;background:transparent;color:var(--primary);font-size:16px}
+.group-add{margin-bottom:12px}
+.app-chips{margin-top:8px}
+.chip.small{min-height:36px;padding:0 12px;font-size:14px}
+.chip[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}

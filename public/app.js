@@ -7,7 +7,7 @@ const CATS = {
 const TYPE_LABEL = { income: "Орлого", expense: "Зарлага" };
 const $ = (id) => document.getElementById(id);
 const state = { month: "", entries: [], editing: null, type: "expense", category: "" };
-const loanState = { loans: [], editing: null, payLoan: null, viewPay: null, open: new Set(), hist: new Set(), autoPay: true, autoDay: true };
+const loanState = { loans: [], editing: null, payLoan: null, viewPay: null, open: new Set(), hist: new Set(), autoPay: true, autoDay: true, group: null, listScroll: 0 };
 
 // ================= Туслах функцууд =================
 const pad = (n) => String(n).padStart(2, "0");
@@ -28,6 +28,14 @@ const annuity = (P, ratePct, n) => {
   if (!(P > 0) || !(n > 0) || !(r >= 0)) return 0;
   return r === 0 ? Math.ceil(P / n) : Math.round((P * r) / (1 - Math.pow(1 + r, -n)));
 };
+// Зээлийн бүлэг (апп): app талбар, эс бөгөөс ББСБ-ийн нэрийн " – " / " (" -ээс өмнөх хэсэг (src/loans.mjs-тэй ижил)
+const groupName = (l) => {
+  const app = String(l?.app || "").trim();
+  if (app) return app;
+  const lender = String(l?.lender || "").trim();
+  return lender.split(/\s+[–—-]\s+|\s*\(/)[0].trim() || lender || "Бусад";
+};
+const groupKey = (name) => name.toLocaleLowerCase("mn").replace(/\s+/g, " ").trim();
 const ICON = {
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>',
@@ -195,7 +203,7 @@ $("logout").addEventListener("click", () => openSheet("logout-sheet"));
 $("logout-confirm").addEventListener("click", guarded(async () => {
   try { await api("/logout", { method: "POST" }); } catch {}
   closeSheet("logout-sheet");
-  state.entries = []; loanState.loans = []; showLogin();
+  state.entries = []; loanState.loans = []; loanState.group = null; showLogin();
 }));
 
 // ================= Табууд =================
@@ -207,6 +215,7 @@ function switchTab(tab) {
   $("tab-loans").classList.toggle("hidden", tab !== "loans");
   $("page-title").textContent = tab === "tx" ? "Гүйлгээ" : "Зээл";
   $("fab").setAttribute("aria-label", tab === "tx" ? "Шинэ гүйлгээ нэмэх" : "Шинэ зээл нэмэх");
+  $("loans-back").classList.toggle("hidden", tab !== "loans" || !loanState.group);
   $("fab-text").textContent = tab === "tx" ? "Гүйлгээ" : "Зээл нэмэх";
   $("fab").classList.remove("away");
   localStorage.setItem("oz_tab", tab);
@@ -214,7 +223,7 @@ function switchTab(tab) {
   if (tab === "loans") loadLoans(); else load();
 }
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
-$("fab").addEventListener("click", () => (currentTab === "tx" ? openEntrySheet(null) : openLoanSheet(null)));
+$("fab").addEventListener("click", () => (currentTab === "tx" ? openEntrySheet(null) : openLoanSheet(null, currentGroupName())));
 // Доош гүйлгэхэд FAB нуугдаж, дээш гүйлгэхэд гарна
 let lastY = window.scrollY;
 window.addEventListener("scroll", () => {
@@ -392,10 +401,89 @@ function renderLoans(sum) {
   $("l-overdue").textContent = sum.overdueCount ? `${sum.overdueCount} зээлийн төлбөр хугацаа хэтэрсэн: ${fmt(sum.overdueAmount)}` : "";
 
   const box = $("loans");
+  const groups = loanGroups();
+  if (loanState.group && !groups.some((g) => g.key === loanState.group)) loanState.group = null; // бүлэг хоосорсон
+  $("loans-back").classList.toggle("hidden", !loanState.group || currentTab !== "loans");
   if (!loanState.loans.length) { box.innerHTML = `<div class="card"><p class="empty">Зээл нэмэхийн тулд «+» товчийг дарна уу.</p></div>`; return; }
-  // Эрэмбэ: 1) хугацаа хэтэрсэн нь эхэнд, 2) дараагийн төлөлтийн огноо ойр нь түрүүнд, 3) бүрэн төлөгдсөн нь хамгийн сүүлд
-  const sorted = sortLoans(loanState.loans);
-  box.innerHTML = sorted.map((l) => {
+  const g = loanState.group && groups.find((x) => x.key === loanState.group);
+  if (!g) {
+    // Апп тус бүр нэг карт: нэр, зээлийн тоо, нийт үлдэгдэл, хамгийн ойрын төлөлт
+    box.innerHTML = `<h2 class="section-title">Апп / байгууллагаар</h2>` + groups.map((x) => `
+      <button type="button" class="card loan-group ${x.overdue ? "overdue" : ""}" data-group="${esc(x.key)}" aria-label="${esc(x.name)}: ${x.loans.length} зээл, үлдэгдэл ${fmt(x.remaining)}">
+        <div class="lg-head"><h3>${esc(x.name)}</h3><span class="badge">${x.loans.length} зээл</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="loan-rem">${fmt(x.remaining)}</div>
+        ${groupNextHtml(x)}
+      </button>`).join("");
+    return;
+  }
+  box.innerHTML = `
+    <section class="card group-head">
+      <div class="lg-head"><h3>${esc(g.name)}</h3><span class="badge">${g.loans.length} зээл</span></div>
+      <div class="loan-rem">${fmt(g.remaining)}</div>
+      ${groupNextHtml(g)}
+    </section>`
+    + g.loans.map(loanCardHtml).join("")
+    + `<button type="button" class="btn secondary block group-add" data-gadd="1">+ ${esc(g.name)}: шинэ зээл нэмэх</button>`;
+  box.querySelectorAll(".progress i[data-w]").forEach((el) => { el.style.width = el.dataset.w + "%"; });
+}
+
+function loanGroups() {
+  const map = new Map();
+  for (const l of loanState.loans) {
+    const name = groupName(l), key = groupKey(name);
+    if (!map.has(key)) map.set(key, { key, name, loans: [] });
+    map.get(key).loans.push(l);
+  }
+  const groups = [...map.values()].map((g) => {
+    const loans = sortLoans(g.loans);
+    const active = loans.filter((l) => !l.calc.fullyPaid);
+    const nextDate = active.map((l) => l.calc.nextDueDate).filter(Boolean).sort()[0] || null;
+    return {
+      ...g, loans,
+      remaining: loans.reduce((s, l) => s + l.calc.remaining, 0),
+      overdue: loans.some((l) => l.calc.overdue),
+      overdueAmount: loans.reduce((s, l) => s + l.calc.overdueAmount, 0),
+      fullyPaid: active.length === 0,
+      nextDate,
+      nextAmount: active.filter((l) => l.calc.nextDueDate === nextDate).reduce((s, l) => s + l.calc.nextDueAmount, 0),
+    };
+  });
+  const rank = (g) => (g.fullyPaid ? 2 : g.overdue ? 0 : 1);
+  return groups.sort((a, b) => rank(a) - rank(b) || String(a.nextDate || "9999").localeCompare(String(b.nextDate || "9999")) || a.name.localeCompare(b.name));
+}
+function groupNextHtml(g) {
+  if (g.fullyPaid) return `<p class="loan-next"><span class="badge green">Бүгд төлөгдсөн</span></p>`;
+  return `<p class="loan-next">Дараагийн төлөлт: <b>${fmtDate(g.nextDate)} · ${fmt(g.nextAmount)}</b></p>`
+    + (g.overdue ? `<p class="loan-overdue-amt">Хугацаа хэтэрсэн: ${fmt(g.overdueAmount)}</p>` : "");
+}
+function currentGroupName() {
+  if (!loanState.group) return "";
+  const l = loanState.loans.find((x) => groupKey(groupName(x)) === loanState.group);
+  return l ? groupName(l) : "";
+}
+function openGroup(key) {
+  loanState.listScroll = window.scrollY;
+  loanState.group = key;
+  try { history.pushState({ ozGroup: key }, ""); } catch {}
+  loadLoansCached();
+  window.scrollTo(0, 0);
+  $("loans-back").focus({ preventScroll: true });
+}
+function closeGroup(fromPop) {
+  if (!loanState.group) return;
+  if (!fromPop && history.state && history.state.ozGroup) { history.back(); return; } // popstate дуудагдана
+  loanState.group = null;
+  loadLoansCached();
+  window.scrollTo(0, loanState.listScroll || 0);
+}
+window.addEventListener("popstate", (ev) => {
+  const key = ev.state && ev.state.ozGroup;
+  if (key) { if (loanState.group !== key) { loanState.group = key; loadLoansCached(); window.scrollTo(0, 0); } }
+  else closeGroup(true);
+});
+$("loans-back").addEventListener("click", () => closeGroup(false));
+
+function loanCardHtml(l) {
     const c = l.calc;
     const pct = c.scheduledTotal ? Math.min(100, Math.round((c.paidTotal / c.scheduledTotal) * 100)) : 0;
     const badge = c.fullyPaid ? `<span class="badge green">Төлөгдсөн</span>` : c.overdue ? `<span class="badge red">Хугацаа хэтэрсэн</span>` : "";
@@ -435,8 +523,6 @@ function renderLoans(sum) {
       </div>
       <div class="payments ${hist ? "" : "hidden"}">${pays || `<p class="empty">Төлбөр бүртгээгүй</p>`}</div>
     </div>`;
-  }).join("");
-  box.querySelectorAll(".progress i[data-w]").forEach((el) => { el.style.width = el.dataset.w + "%"; });
 }
 $("loan-info").addEventListener("click", () => openSheet("info-sheet"));
 
@@ -445,7 +531,9 @@ $("loans").addEventListener("click", (ev) => {
   if (!t) return;
   const find = (id) => loanState.loans.find((l) => l.id === id);
   const toggle = (set, id) => { set.has(id) ? set.delete(id) : set.add(id); loadLoansCached(); };
-  if (t.dataset.pay) openPaySheet(find(t.dataset.pay), t.dataset.amt ? Number(t.dataset.amt) : null);
+  if (t.dataset.group) openGroup(t.dataset.group);
+  else if (t.dataset.gadd) openLoanSheet(null, currentGroupName());
+  else if (t.dataset.pay) openPaySheet(find(t.dataset.pay), t.dataset.amt ? Number(t.dataset.amt) : null);
   else if (t.dataset.ledit) openLoanSheet(find(t.dataset.ledit));
   else if (t.dataset.more) toggle(loanState.open, t.dataset.more);
   else if (t.dataset.hist) toggle(loanState.hist, t.dataset.hist);
@@ -474,13 +562,30 @@ function updateLoanAuto() {
 $("ln-payment").addEventListener("input", () => { loanState.autoPay = false; updateLoanAuto(); });
 $("ln-day").addEventListener("input", () => { loanState.autoDay = false; });
 
-function openLoanSheet(loan) {
+function renderAppChips() {
+  const cur = groupKey($("ln-app").value || "");
+  const names = loanGroups().map((g) => g.name);
+  $("ln-app-list").innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join("");
+  $("ln-app-chips").innerHTML = names.map((n) => `<button type="button" class="chip small" aria-pressed="${groupKey(n) === cur && cur !== ""}" data-app="${esc(n)}">${esc(n)}</button>`).join("");
+  $("ln-app-chips").classList.toggle("hidden", !names.length);
+}
+$("ln-app-chips").addEventListener("click", (ev) => {
+  const c = ev.target.closest("[data-app]");
+  if (!c) return;
+  $("ln-app").value = c.dataset.app;
+  renderAppChips();
+});
+$("ln-app").addEventListener("input", renderAppChips);
+
+function openLoanSheet(loan, appName) {
   loanState.editing = loan || null;
   $("loan-form").reset();
   $("loan-error").textContent = "";
   $("loan-title").textContent = loan ? "Зээл засах" : "Зээл нэмэх";
   $("loan-delete").classList.toggle("hidden", !loan);
   const t = today();
+  $("ln-app").value = loan ? (loan.app || groupName(loan)) : (appName || "");
+  renderAppChips();
   $("ln-lender").value = loan?.lender || "";
   $("ln-principal").value = loan ? fmtNum(loan.principal) : "";
   $("ln-rate").value = loan ? fmtRate(loan.monthlyRate) : "";
@@ -498,6 +603,7 @@ function openLoanSheet(loan) {
 $("loan-form").addEventListener("submit", guarded(async (ev) => {
   ev.preventDefault();
   const body = {
+    app: $("ln-app").value.trim().replace(/\s+/g, " "),
     lender: $("ln-lender").value.trim(),
     principal: parseAmount($("ln-principal").value),
     monthlyRate: parseDecimal($("ln-rate").value),

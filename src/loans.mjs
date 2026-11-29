@@ -10,6 +10,16 @@
 
 export const LOAN_EXPENSE_CATEGORY = "Зээлийн төлбөр";
 const MAX_AMOUNT = 1e13;
+export const APP_MAX = 60;
+
+/** Зээлийн бүлэг (апп): app талбар байвал түүнийг, эс бөгөөс ББСБ-ийн нэрийн " – " / " (" -ээс өмнөх хэсгийг */
+export function loanGroupName(loan) {
+  const app = String(loan?.app || "").trim();
+  if (app) return app;
+  const lender = String(loan?.lender || "").trim();
+  const cut = lender.split(/\s+[–—-]\s+|\s*\(/)[0].trim();
+  return cut || lender || "Бусад";
+}
 
 export function isValidDate(d) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return false;
@@ -30,6 +40,10 @@ export function validateLoan(body) {
   const monthlyPayment = Number(body?.monthlyPayment);
   const paymentDay = Number(body?.paymentDay);
   const note = String(body?.note || "").trim().slice(0, 500);
+  // Апп / байгууллага (заавал биш): зээлүүдийг бүлэглэхэд ашиглана
+  const rawApp = body?.app;
+  const app = typeof rawApp === "string" ? rawApp.trim().replace(/\s+/g, " ").slice(0, APP_MAX) : "";
+  if (rawApp !== undefined && rawApp !== null && typeof rawApp !== "string") errors.push("Апп / байгууллагын нэр буруу");
   if (!lender) errors.push("ББСБ-ийн нэр оруулна уу");
   if (!isPosInt(principal)) errors.push("Зээлийн дүн эерэг бүхэл тоо байх ёстой");
   if (!Number.isFinite(monthlyRate) || monthlyRate < 0 || monthlyRate > 100) errors.push("Сарын хүү 0–100% хооронд байх ёстой");
@@ -37,7 +51,7 @@ export function validateLoan(body) {
   if (!Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600) errors.push("Хугацаа 1–600 сар байх ёстой");
   if (!isPosInt(monthlyPayment)) errors.push("Сарын төлбөр эерэг бүхэл тоо байх ёстой");
   if (!Number.isInteger(paymentDay) || paymentDay < 1 || paymentDay > 31) errors.push("Төлөх өдөр 1–31 байх ёстой");
-  return { errors, loan: { lender, principal, monthlyRate, startDate, termMonths, monthlyPayment, paymentDay, note } };
+  return { errors, loan: { app, lender, principal, monthlyRate, startDate, termMonths, monthlyPayment, paymentDay, note } };
 }
 
 export function validatePayment(body) {
