@@ -257,13 +257,16 @@ function switchTab(tab) {
   $("fab").setAttribute("aria-label", tab === "tx" ? "Шинэ гүйлгээ нэмэх" : "Шинэ зээл нэмэх");
   $("loans-back").classList.toggle("hidden", tab !== "loans" || !loanState.group);
   $("fab-text").textContent = tab === "tx" ? "Гүйлгээ" : "Зээл нэмэх";
+  $("top-add-text").textContent = tab === "tx" ? "Гүйлгээ нэмэх" : "Зээл нэмэх";
   $("fab").classList.remove("away");
   localStorage.setItem("oz_tab", tab);
   window.scrollTo(0, 0);
   if (tab === "loans") loadLoans(); else load();
 }
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
-$("fab").addEventListener("click", () => (currentTab === "tx" ? openEntrySheet(null) : openLoanSheet(null, currentGroupName())));
+const addNew = () => (currentTab === "tx" ? openEntrySheet(null) : openLoanSheet(null, currentGroupName()));
+$("fab").addEventListener("click", addNew);
+$("top-add").addEventListener("click", addNew); // компьютер дээрх толгойн товч
 // Доош гүйлгэхэд FAB нуугдаж, дээш гүйлгэхэд гарна
 let lastY = window.scrollY;
 window.addEventListener("scroll", () => {
@@ -333,11 +336,67 @@ function render(sum) {
           <div class="amt">${e.type === "income" ? "+" : "−"}${fmt(e.amount)}</div>
         </button>`).join("")}</div>`;
   }).join("") : `<div class="card"><p class="empty">Гүйлгээ нэмэхийн тулд «+» товчийг дарна уу.</p></div>`;
+  renderTxDesktop(sum, byDay);
   document.querySelectorAll(".bar i[data-w]").forEach((el) => { el.style.width = el.dataset.w + "%"; });
 }
 $("entries").addEventListener("click", (ev) => {
   const row = ev.target.closest(".row[data-id]");
   if (row) openEntrySheet(state.entries.find((e) => e.id === row.dataset.id));
+});
+
+// ================= Компьютерийн (өргөн дэлгэц) харагдац =================
+// Утсан дээр CSS-ээр нуугдана (.d-only); өгөгдөл нь утасны хувилбартай ижил.
+const WEEKDAY = ["Ням", "Даваа", "Мягмар", "Лхагва", "Пүрэв", "Баасан", "Бямба"];
+const weekday = (iso) => WEEKDAY[new Date(iso + "T00:00:00Z").getUTCDay()];
+const statCard = (label, value, sub = "", cls = "") =>
+  `<div class="card stat ${cls}"><span class="stat-label">${label}</span><strong class="stat-val money">${value}</strong>${sub ? `<span class="stat-sub">${sub}</span>` : ""}</div>`;
+
+function renderTxDesktop(sum, byDay) {
+  const inc = state.entries.filter((e) => e.type === "income"), exp = state.entries.filter((e) => e.type === "expense");
+  const [y, m] = state.month.split("-").map(Number);
+  const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const t = today();
+  const daysSoFar = t.slice(0, 7) === state.month ? Number(t.slice(8, 10)) : t.slice(0, 7) > state.month ? dim : 0;
+  const avg = daysSoFar ? Math.round(sum.expense / daysSoFar) : 0;
+  $("tx-stats").innerHTML =
+    statCard("Үлдэгдэл", fmt(sum.balance), "Орлого − Зарлага", sum.balance < 0 ? "neg" : "bal")
+    + statCard("Орлого", fmt(sum.income), `${inc.length} гүйлгээ`, "inc")
+    + statCard("Зарлага", fmt(sum.expense), `${exp.length} гүйлгээ`, "exp")
+    + statCard("Өдрийн дундаж зарлага", daysSoFar ? fmt(avg) : "—", daysSoFar ? `${daysSoFar} хоногоор` : "Ирээдүйн сар");
+
+  $("tx-table-title").textContent = `${monthLabel(state.month)} · гүйлгээнүүд`;
+  $("tx-table-count").textContent = state.entries.length ? `${state.entries.length} гүйлгээ` : "";
+  $("tx-table").innerHTML = byDay.size ? `<table class="dtable tx-table">
+    <thead><tr><th>Огноо</th><th>Ангилал</th><th>Тайлбар</th><th>Төрөл</th><th class="num">Дүн</th></tr></thead>
+    <tbody>${[...byDay].map(([day, list]) => {
+      const net = list.reduce((s, e) => s + (e.type === "income" ? e.amount : -e.amount), 0);
+      return `<tr class="day-row"><td colspan="4">${dayLabel(day)} <span class="caption">· ${fmtDate(day)}, ${weekday(day)}</span></td><td class="num money">${net > 0 ? "+" : ""}${fmt(net)}</td></tr>`
+        + list.map((e) => `<tr class="tx-row ${e.type}" data-id="${esc(e.id)}" tabindex="0" role="button" aria-label="${esc(e.category)} ${fmt(e.amount)} засах">
+          <td class="muted">${fmtDate(e.date)}</td><td><b>${esc(e.category)}</b></td><td class="desc">${e.description ? esc(e.description) : `<span class="muted">—</span>`}</td>
+          <td><span class="type-tag ${e.type}">${TYPE_LABEL[e.type]}</span></td><td class="num amt">${e.type === "income" ? "+" : "−"}${fmt(e.amount)}</td></tr>`).join("");
+    }).join("")}</tbody></table>`
+    : `<p class="empty">Энэ сард гүйлгээ алга. «Гүйлгээ нэмэх» товчийг дарна уу.</p>`;
+
+  // Өдөр бүрийн багана график (орлого / зарлага)
+  const days = Array.from({ length: dim }, (_, i) => ({ inc: 0, exp: 0, d: i + 1 }));
+  for (const e of state.entries) { const d = days[Number(e.date.slice(8, 10)) - 1]; if (d) d[e.type === "income" ? "inc" : "exp"] += e.amount; }
+  const max = Math.max(1, ...days.map((d) => Math.max(d.inc, d.exp)));
+  $("tx-chart").innerHTML = state.entries.length ? `<div class="chart-bars">${days.map((d) => `
+      <div class="cb ${state.month + "-" + pad(d.d) === t ? "is-today" : ""}" title="${d.d}-ны өдөр · Орлого ${fmt(d.inc)} · Зарлага ${fmt(d.exp)}">
+        <div class="cb-pair"><i class="ci" data-h="${Math.round((d.inc / max) * 100)}"></i><i class="ce" data-h="${Math.round((d.exp / max) * 100)}"></i></div>
+        <span>${d.d === 1 || d.d % 5 === 0 ? d.d : ""}</span></div>`).join("")}</div>
+      <div class="chart-legend"><span><i class="ci"></i>Орлого</span><span><i class="ce"></i>Зарлага</span><span class="caption">Хамгийн их: ${fmt(max)}</span></div>`
+    : `<p class="empty">Өгөгдөл алга</p>`;
+  $("tx-chart").querySelectorAll("i[data-h]").forEach((el) => { el.style.height = (Number(el.dataset.h) ? Math.max(2, Number(el.dataset.h)) : 0) + "%"; });
+}
+$("tx-table").addEventListener("click", (ev) => {
+  const row = ev.target.closest("tr[data-id]");
+  if (row) openEntrySheet(state.entries.find((e) => e.id === row.dataset.id));
+});
+$("tx-table").addEventListener("keydown", (ev) => {
+  if (ev.key !== "Enter" && ev.key !== " ") return;
+  const row = ev.target.closest("tr[data-id]");
+  if (row) { ev.preventDefault(); openEntrySheet(state.entries.find((e) => e.id === row.dataset.id)); }
 });
 
 // --- Гүйлгээний sheet ---
@@ -444,6 +503,7 @@ function renderLoans(sum) {
   const groups = loanGroups();
   if (loanState.group && !groups.some((g) => g.key === loanState.group)) loanState.group = null; // бүлэг хоосорсон
   $("loans-back").classList.toggle("hidden", !loanState.group || currentTab !== "loans");
+  renderLoansDesktop(sum, groups);
   if (!loanState.loans.length) { box.innerHTML = `<div class="card"><p class="empty">Зээл нэмэхийн тулд «+» товчийг дарна уу.</p></div>`; return; }
   const g = loanState.group && groups.find((x) => x.key === loanState.group);
   if (!g) {
@@ -453,6 +513,7 @@ function renderLoans(sum) {
         <div class="lg-head">${avatar(x.name)}<h3>${esc(x.name)}</h3><span class="badge">${x.loans.length} зээл</span><span class="chev" aria-hidden="true">›</span></div>
         <div class="rem-row"><div class="loan-rem">${fmt(x.remaining)}</div>${duePill(x.due)}</div>
         ${groupNextHtml(x)}
+        <span class="lg-loans d-only">${x.loans.map((l) => `<span class="lg-loan"><span class="n">${esc(l.lender)}</span><span class="d">${l.calc.fullyPaid ? "Төлөгдсөн" : fmtDate(l.calc.nextDueDate)}</span><b>${fmt(l.calc.fullyPaid ? 0 : l.calc.nextDueAmount)}</b></span>`).join("")}</span>
       </button>`).join("");
     applyAppColors(box);
     return;
@@ -472,6 +533,53 @@ function renderLoans(sum) {
 function applyAppColors(root) {
   root.querySelectorAll("[data-color]").forEach((el) => el.style.setProperty("--app-c", el.dataset.color));
 }
+
+// Компьютер: 4 үзүүлэлт + бүх зээлийн ирэх төлөлтүүдийн хүснэгт (огноогоор, сар бүрийн нийлбэртэй)
+function upcomingRows(groups) {
+  const t = today(), rows = [];
+  for (const g of groups) for (const l of g.loans) for (const x of l.calc.installments || []) {
+    const left = x.amount - x.paid;
+    if (left <= 0) continue;
+    rows.push({ date: x.date, left, late: x.date < t, g, l, idx: x.index, partial: x.paid > 0 });
+  }
+  return rows.sort((a, b) => a.date.localeCompare(b.date) || a.g.name.localeCompare(b.g.name) || a.l.lender.localeCompare(b.l.lender));
+}
+function renderLoansDesktop(sum, groups) {
+  const t = today(), in30 = addDays(t, 30);
+  const all = upcomingRows(groups);
+  const soon = all.filter((r) => r.date <= in30);
+  const soonSum = soon.reduce((s, r) => s + r.left, 0);
+  const next = all.find((r) => !r.late);
+  $("loan-stats").innerHTML =
+    statCard("Нийт үлдэгдэл өр", fmt(sum.totalRemaining), `${groups.length} апп`, sum.overdueCount ? "neg" : "")
+    + statCard(`${Number(t.slice(5, 7))}-р сард төлөх`, fmt(sum.dueThisMonth), sum.overdueAmount ? `Хэтэрсэн ${fmt(sum.overdueAmount)} орсон` : "Энэ сарын үлдсэн төлөлт", "exp")
+    + statCard("Ойрын 30 хоногт", fmt(soonSum), `${soon.length} төлөлт${sum.overdueAmount ? " · хэтэрсэн орсон" : ""}`, "warn")
+    + statCard("Идэвхтэй зээл", String(sum.activeCount), next ? `Дараагийнх: ${fmtDate(next.date)} · ${fmt(next.left)}` : "Ирэх төлөлт алга");
+
+  const g = loanState.group && groups.find((x) => x.key === loanState.group);
+  const rows = g ? all.filter((r) => r.g.key === g.key) : all;
+  $("up-title").textContent = g ? `${g.name} · төлөлтүүд` : "Ойрын төлөлтүүд";
+  $("up-sub").textContent = rows.length ? `${rows.length} төлөлт · ${fmt(rows.reduce((s, r) => s + r.left, 0))}` : "";
+  if (!rows.length) { $("upcoming").innerHTML = `<p class="empty">${loanState.loans.length ? "Төлөх төлөлт алга" : "Зээл алга"}</p>`; return; }
+  const byMonth = new Map();
+  for (const r of rows) { const k = r.late ? "late" : r.date.slice(0, 7); if (!byMonth.has(k)) byMonth.set(k, []); byMonth.get(k).push(r); }
+  $("upcoming").innerHTML = `<table class="dtable up-table"><thead><tr><th class="c-date">Огноо</th><th>Апп · зээл</th><th class="num">Дүн</th></tr></thead>`
+    + [...byMonth].map(([k, list]) => `<tbody>
+      <tr class="month-row ${k === "late" ? "late" : ""}"><th colspan="2" scope="rowgroup">${k === "late" ? "Хугацаа хэтэрсэн" : monthLabel(k)} <span class="mr-n">· ${list.length} төлөлт</span></th><th class="num money">Нийт ${fmt(list.reduce((s, r) => s + r.left, 0))}</th></tr>
+      ${list.map((r) => `<tr class="up-row app-row" data-color="${r.g.color}" data-ugroup="${esc(r.g.key)}" tabindex="0" role="button" aria-label="${esc(r.g.name)} · ${esc(r.l.lender)} · ${fmtDate(r.date)} · ${fmt(r.left)}">
+        <td class="c-date"><b class="money">${fmtDate(r.date)}</b><span class="sub2">${weekday(r.date)}</span></td>
+        <td class="c-loan"><span class="up-app"><span class="mini-dot"></span>${esc(r.g.name)}</span><span class="sub2">${esc(r.l.lender)} · ${r.idx}/${r.l.termMonths}-р төлөлт${r.partial ? " · дутуу" : ""}</span></td>
+        <td class="num c-amt"><b class="money">${fmt(r.left)}</b>${duePill(dueInfo(r.date))}</td></tr>`).join("")}</tbody>`).join("") + `</table>`;
+  applyAppColors($("upcoming"));
+}
+const upcomingOpen = (ev) => {
+  const row = ev.target.closest("tr[data-ugroup]");
+  if (!row || loanState.group === row.dataset.ugroup) return;
+  if (loanState.group) { loanState.group = row.dataset.ugroup; try { history.replaceState({ ozGroup: row.dataset.ugroup }, ""); } catch {} loadLoansCached(); window.scrollTo(0, 0); }
+  else openGroup(row.dataset.ugroup);
+};
+$("upcoming").addEventListener("click", upcomingOpen);
+$("upcoming").addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); upcomingOpen(ev); } });
 
 function loanGroups() {
   const map = new Map();

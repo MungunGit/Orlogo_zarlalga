@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#F3F4F6">
   <title>Орлого, зарлага</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/style.css?v=6">
+  <link rel="stylesheet" href="/style.css?v=7">
 </head>
 <body>
   <!-- ============ Нэвтрэх ============ -->
@@ -35,9 +35,12 @@
   <div id="app-view" class="hidden">
     <header class="topbar">
       <h1 id="page-title">Гүйлгээ</h1>
+      <div class="top-actions">
+        <button type="button" id="top-add" class="btn primary top-add d-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="top-add-text">Гүйлгээ нэмэх</span></button>
       <button id="logout" class="icon-btn" aria-label="Гарах" title="Гарах">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
       </button>
+      </div>
     </header>
 
     <!-- Гүйлгээ -->
@@ -47,7 +50,7 @@
         <button id="month-label" class="month-label" aria-label="Энэ сар руу очих"></button>
         <button id="next-month" class="icon-btn" aria-label="Дараагийн сар">›</button>
       </div>
-      <section class="card hero">
+      <section class="card hero m-only">
         <span class="hero-label">Үлдэгдэл</span>
         <strong id="t-balance" class="hero-amt money">0₮</strong>
         <div class="hero-row">
@@ -55,16 +58,31 @@
           <div><span>Зарлага</span><b id="t-expense" class="money c-expense">0₮</b></div>
         </div>
       </section>
-      <section class="card">
-        <h2>Ангиллаар</h2>
-        <div id="breakdown"></div>
-      </section>
-      <div id="entries"></div>
+      <div id="tx-stats" class="stats d-only"></div>
+      <div class="tx-grid">
+        <div class="tx-side">
+          <section class="card">
+            <h2>Ангиллаар</h2>
+            <div id="breakdown"></div>
+          </section>
+          <section class="card d-only">
+            <h2>Өдөр бүрийн орлого, зарлага</h2>
+            <div id="tx-chart" class="chart"></div>
+          </section>
+        </div>
+        <div class="tx-main">
+          <div id="entries" class="m-only"></div>
+          <section class="card table-card d-only">
+            <div class="table-head"><h2 id="tx-table-title">Гүйлгээнүүд</h2><span id="tx-table-count" class="caption"></span></div>
+            <div id="tx-table"></div>
+          </section>
+        </div>
+      </div>
     </main>
 
     <!-- Зээл -->
     <main id="tab-loans" class="page hidden">
-      <section class="card hero">
+      <section class="card hero m-only">
         <div class="hero-top">
           <span class="hero-label">Нийт үлдэгдэл өр</span>
           <button id="loan-info" class="icon-btn small" aria-label="Тооцооны тайлбар">ⓘ</button>
@@ -75,16 +93,26 @@
           <div><span>Идэвхтэй зээл</span><b id="l-active">0</b></div>
         </div>
       </section>
+      <div id="loan-stats" class="stats d-only"></div>
       <p id="l-overdue" class="alert hidden" role="status"></p>
-      <button type="button" id="loans-back" class="btn text back-btn hidden">‹ Бүх зээл</button>
-      <div id="loans"></div>
+      <div class="loans-grid">
+        <div class="loans-main">
+          <button type="button" id="loans-back" class="btn text back-btn hidden">‹ Бүх зээл</button>
+          <div id="loans"></div>
+        </div>
+        <aside class="card upcoming d-only" aria-labelledby="up-title">
+          <div class="table-head"><h2 id="up-title">Ойрын төлөлтүүд</h2><span id="up-sub" class="caption"></span></div>
+          <div id="upcoming" class="up-scroll"></div>
+        </aside>
+      </div>
     </main>
 
     <button id="fab" class="fab" aria-label="Шинэ гүйлгээ нэмэх">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="fab-text">Гүйлгээ</span>
     </button>
 
-    <nav class="tabbar" role="tablist">
+    <nav class="tabbar" role="tablist" aria-label="Цэс">
+      <div class="side-brand d-only" aria-hidden="true"><span class="side-logo">₮</span><span>Орлого, зарлага</span></div>
       <button class="tab active" data-tab="tx" role="tab" aria-selected="true">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Гүйлгээ</span>
       </button>
@@ -213,6 +241,6 @@
   </dialog>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"><span id="toast-text"></span><button type="button" id="toast-action" class="hidden">Буцаах</button></div>
-  <script src="/app.js?v=6"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>
