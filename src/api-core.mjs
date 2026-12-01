@@ -173,6 +173,16 @@ function summarize(list) {
   return { income, expense, balance: income - expense, count: list.length, byCategory };
 }
 
+// Өмнөх бүх сарын (m-ээс өмнөх) орлого − зарлага: сар дамжсан үлдэгдэл. Хадгалсан бичлэгээс тооцно, юу ч бичихгүй.
+async function openingBalanceBefore(m) {
+  const keys = await S.listKeys("month/");
+  const prev = keys.map((k) => k.slice("month/".length)).filter((k) => isMonth(k) && k < m);
+  const lists = await Promise.all(prev.map((k) => readMonth(k)));
+  let bal = 0;
+  for (const list of lists) for (const e of list) bal += e.type === "income" ? e.amount : -e.amount;
+  return bal;
+}
+
 async function readBody(req) {
   const ct = req.headers.get("content-type") || "";
   if (!ct.includes("application/json")) return null; // CSRF хамгаалалтын нэмэлт давхарга
@@ -220,8 +230,11 @@ export async function handleApi(req, { storage, getEnv }) {
     if (path === "/entries" && method === "GET") {
       const m = url.searchParams.get("month");
       if (!isMonth(m)) return json({ error: "Сар буруу (YYYY-MM)" }, 400);
-      const entries = await readMonth(m);
-      return json({ month: m, entries, summary: summarize(entries) });
+      const [entries, openingBalance] = await Promise.all([readMonth(m), openingBalanceBefore(m)]);
+      const summary = summarize(entries);
+      summary.openingBalance = openingBalance;
+      summary.closingBalance = openingBalance + summary.balance;
+      return json({ month: m, entries, summary });
     }
 
     if (path === "/entries" && method === "POST") {

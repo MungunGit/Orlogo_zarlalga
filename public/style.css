@@ -79,6 +79,9 @@ label.check input{width:22px;height:22px;margin:0;accent-color:var(--primary)}
 .hero-top{display:flex;justify-content:space-between;align-items:center;margin:-10px -10px 0 0}
 .hero-label{font-size:14px;color:var(--muted)}
 .hero-amt{font-size:32px;font-weight:700;line-height:1.2;margin:4px 0 16px;word-break:break-word}
+.hero-carry{display:flex;flex-wrap:wrap;gap:4px 16px;margin:-10px 0 14px;font-size:13px;color:var(--muted)}
+.hero-carry b{font-weight:600;color:var(--text,#111827)}
+.hero-carry b.c-income{color:var(--income)}.hero-carry b.c-expense{color:var(--expense)}
 .hero-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid var(--line);padding-top:12px}
 .hero-row div{display:flex;flex-direction:column;gap:2px}
 .hero-row span{font-size:14px;color:var(--muted)}
@@ -307,6 +310,9 @@ button[disabled]{opacity:.7;cursor:default}
   .stat.exp{border-top-color:var(--expense)}.stat.exp .stat-val{color:var(--expense)}
   .stat.neg{border-top-color:var(--danger)}.stat.neg .stat-val{color:var(--danger)}
   .stat.warn{border-top-color:#D97706}
+  #tx-stats{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .stat.carry{border-top-color:#64748B}
+  .day-bal{float:right;margin-left:12px;font-weight:400}
   /* Сар солих */
   .month-bar{justify-content:flex-start;gap:4px;margin-bottom:16px}
   .month-label{font-size:18px}
@@ -388,6 +394,11 @@ button[disabled]{opacity:.7;cursor:default}
   .sheet-foot{border-radius:0 0 16px 16px}
   .chip:hover{border-color:#9CA3AF}
   .toast{left:calc(var(--side) + 32px);right:32px;bottom:24px}
+}
+/* 1024–1279: 5 үзүүлэлтийн карт 3 баганад (Үлдэгдэл 2 багана эзэлнэ) — тоо таслагдахгүй */
+@media (min-width:1024px) and (max-width:1279.98px){
+  #tx-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #tx-stats .stat:first-child{grid-column:span 2}
 }
 /* Өргөн компьютер: зээлийн хуудас 2 багана (картууд | хүснэгт) */
 @media (min-width:1280px){

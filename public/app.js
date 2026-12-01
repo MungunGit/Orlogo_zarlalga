@@ -306,9 +306,21 @@ async function load() {
   } catch (e) { toast(e.message); }
 }
 
+// Сар дамжсан үлдэгдэл: opening = өмнөх бүх сарын (орлого − зарлага), closing = opening + энэ сарын
+const signed = (n) => (n > 0 ? "+" : "") + fmt(n);
+function carry(sum) {
+  const opening = Number.isFinite(sum.openingBalance) ? sum.openingBalance : 0;
+  const closing = Number.isFinite(sum.closingBalance) ? sum.closingBalance : opening + sum.balance;
+  return { opening, closing };
+}
 function render(sum) {
-  $("t-balance").textContent = fmt(sum.balance);
-  $("t-balance").classList.toggle("c-expense", sum.balance < 0);
+  const { opening, closing } = carry(sum);
+  $("t-balance").textContent = fmt(closing);
+  $("t-balance").classList.toggle("c-expense", closing < 0);
+  $("t-opening").textContent = fmt(opening);
+  $("t-opening").classList.toggle("c-expense", opening < 0);
+  $("t-month-net").textContent = signed(sum.balance);
+  $("t-month-net").className = "money " + (sum.balance > 0 ? "c-income" : sum.balance < 0 ? "c-expense" : "");
   $("t-income").textContent = fmt(sum.income);
   $("t-expense").textContent = fmt(sum.expense);
 
@@ -358,19 +370,25 @@ function renderTxDesktop(sum, byDay) {
   const t = today();
   const daysSoFar = t.slice(0, 7) === state.month ? Number(t.slice(8, 10)) : t.slice(0, 7) > state.month ? dim : 0;
   const avg = daysSoFar ? Math.round(sum.expense / daysSoFar) : 0;
+  const { opening, closing } = carry(sum);
   $("tx-stats").innerHTML =
-    statCard("Үлдэгдэл", fmt(sum.balance), "Орлого − Зарлага", sum.balance < 0 ? "neg" : "bal")
+    statCard("Үлдэгдэл", fmt(closing), `Энэ сарын: ${signed(sum.balance)}`, closing < 0 ? "neg" : "bal")
+    + statCard("Өмнөх сарын үлдэгдэл", fmt(opening), "Өмнөх саруудаас шилжсэн", opening < 0 ? "neg" : "carry")
     + statCard("Орлого", fmt(sum.income), `${inc.length} гүйлгээ`, "inc")
     + statCard("Зарлага", fmt(sum.expense), `${exp.length} гүйлгээ`, "exp")
     + statCard("Өдрийн дундаж зарлага", daysSoFar ? fmt(avg) : "—", daysSoFar ? `${daysSoFar} хоногоор` : "Ирээдүйн сар");
 
+  // Өдөр бүрийн эцсийн (хуримтлагдсан) үлдэгдэл = өмнөх сарын үлдэгдэл + тухайн өдрийг хүртэлх цэвэр дүн
+  const dayEnd = new Map();
+  { let run = opening; [...byDay.keys()].sort().forEach((d) => { run += byDay.get(d).reduce((s, e) => s + (e.type === "income" ? e.amount : -e.amount), 0); dayEnd.set(d, run); }); }
   $("tx-table-title").textContent = `${monthLabel(state.month)} · гүйлгээнүүд`;
   $("tx-table-count").textContent = state.entries.length ? `${state.entries.length} гүйлгээ` : "";
   $("tx-table").innerHTML = byDay.size ? `<table class="dtable tx-table">
     <thead><tr><th>Огноо</th><th>Ангилал</th><th>Тайлбар</th><th>Төрөл</th><th class="num">Дүн</th></tr></thead>
     <tbody>${[...byDay].map(([day, list]) => {
       const net = list.reduce((s, e) => s + (e.type === "income" ? e.amount : -e.amount), 0);
-      return `<tr class="day-row"><td colspan="4">${dayLabel(day)} <span class="caption">· ${fmtDate(day)}, ${weekday(day)}</span></td><td class="num money">${net > 0 ? "+" : ""}${fmt(net)}</td></tr>`
+      const endBal = dayEnd.get(day);
+      return `<tr class="day-row"><td colspan="4">${dayLabel(day)} <span class="caption">· ${fmtDate(day)}, ${weekday(day)}</span><span class="day-bal caption">Өдрийн эцэст үлдэгдэл: <b class="money${endBal < 0 ? " c-expense" : ""}">${fmt(endBal)}</b></span></td><td class="num money">${net > 0 ? "+" : ""}${fmt(net)}</td></tr>`
         + list.map((e) => `<tr class="tx-row ${e.type}" data-id="${esc(e.id)}" tabindex="0" role="button" aria-label="${esc(e.category)} ${fmt(e.amount)} засах">
           <td class="muted">${fmtDate(e.date)}</td><td><b>${esc(e.category)}</b></td><td class="desc">${e.description ? esc(e.description) : `<span class="muted">—</span>`}</td>
           <td><span class="type-tag ${e.type}">${TYPE_LABEL[e.type]}</span></td><td class="num amt">${e.type === "income" ? "+" : "−"}${fmt(e.amount)}</td></tr>`).join("");
